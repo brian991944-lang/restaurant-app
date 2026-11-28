@@ -2068,6 +2068,7 @@
     "made": "Hecho",
     "expires": "Vence",
     "copies": "Cantidad de etiquetas",
+    "more_labels": "{count, plural, one {falta # etiqueta más} other {faltan # etiquetas más}}",
     "quantity": "Cantidad",
     "optional": "(opcional)",
     "quantity_placeholder": "Ej. 15 croquetas",

@@ -92,7 +92,8 @@ export default function PrepSchedulePage() {
     // Complete Modal State
     const [completeCandidate, setCompleteCandidate] = useState<PrepTask | null>(null);
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
-    const [labelCandidate, setLabelCandidate] = useState<{ ingredientId: string; name: string; cookNames: string } | null>(null); // Etiqueta offered right after a task is completed
+    // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
+    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
 
     const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
@@ -368,7 +369,7 @@ export default function PrepSchedulePage() {
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
-            setLabelCandidate({ ingredientId: task.ingredientId, name: task.ingredientName, cookNames });
+            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: `${Number(actual.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim() }]);
         } else {
             alert(t('PrepSchedule.err_update_task'));
         }
@@ -878,6 +879,13 @@ export default function PrepSchedulePage() {
                 const logs = await getCompletedPrepLogs();
                 setCompletedLogs(logs);
                 setDefrostQuantities(prev => ({ ...prev, [ing.id]: '' }));
+                // Thawed product: label it for the fridge (never back to the freezer).
+                setLabelQueue(q => [...q, {
+                    ingredientId: ing.id, name: ing.nameEs || ing.name,
+                    cookNames: prepUsers.find(u => u.id === userId)?.name || '',
+                    quantity: `${Number(parseFloat(qtyStr).toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
+                    fridgeOnly: true,
+                }]);
             } else {
                 alert(t('PrepSchedule.err_complete_task'));
             }
@@ -1839,13 +1847,17 @@ export default function PrepSchedulePage() {
                 </div>
             )}
 
-            {labelCandidate && (
+            {labelQueue.length > 0 && (
                 <LabelPrintModal
-                    ingredientId={labelCandidate.ingredientId}
-                    fallbackName={labelCandidate.name}
-                    cookNames={labelCandidate.cookNames}
+                    key={`${labelQueue[0].ingredientId}-${labelQueue.length}`}
+                    ingredientId={labelQueue[0].ingredientId}
+                    fallbackName={labelQueue[0].name}
+                    cookNames={labelQueue[0].cookNames}
+                    initialQuantity={labelQueue[0].quantity}
+                    fridgeOnly={labelQueue[0].fridgeOnly}
+                    remaining={labelQueue.length - 1}
                     locale={locale === 'es' ? 'es' : 'en'}
-                    onClose={() => setLabelCandidate(null)}
+                    onClose={() => setLabelQueue(q => q.slice(1))}
                 />
             )}
 
@@ -1854,7 +1866,14 @@ export default function PrepSchedulePage() {
                     rawId={cleaningRawId}
                     locale={locale === 'es' ? 'es' : 'en'}
                     onClose={() => setCleaningRawId(null)}
-                    onDone={() => { setCleaningRawId(null); loadDataForTab('morning'); }}
+                    onDone={(produced, cookNames) => {
+                        setCleaningRawId(null);
+                        loadDataForTab('morning');
+                        setLabelQueue(q => [...q, ...produced.map(pr => ({
+                            ingredientId: pr.ingredientId, name: pr.name, cookNames,
+                            quantity: `${pr.qty} ${locale === 'es' ? 'porciones' : 'portions'}`,
+                        }))]);
+                    }}
                 />
             )}
 

@@ -2068,6 +2068,7 @@
     "made": "Made",
     "expires": "Use by",
     "copies": "Number of labels",
+    "more_labels": "{count, plural, one {# more label after this} other {# more labels after this}}",
     "quantity": "Quantity",
     "optional": "(optional)",
     "quantity_placeholder": "E.g. 15 croquetas",

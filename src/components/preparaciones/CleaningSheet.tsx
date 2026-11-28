@@ -16,7 +16,8 @@ interface Props {
     /** Preselect the cook(s) the page already knows, when any. */
     defaultCookIds?: string[];
     onClose: () => void;
-    onDone: () => void;
+    /** Called after a successful save with the portions that were produced, for their labels. */
+    onDone: (produced: { ingredientId: string; name: string; qty: number }[], cookNames: string) => void;
 }
 
 const fmt = (n: number, d = 1) => Number(n.toFixed(d)).toString();
@@ -101,7 +102,11 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         });
         setBusy(false);
         if (!res.success) { setError(res.error); return; }
-        onDone();
+        onDone(
+            ctx.products.filter(p => (qty[p.id] ?? 0) > 0)
+                .map(p => ({ ingredientId: p.id, name: locale === 'es' ? (p.nameEs || p.name) : p.name, qty: qty[p.id] })),
+            cooks.map(id => ctx.cooks.find(c => c.id === id)?.name).filter(Boolean).join(', '),
+        );
     };
 
     // ── styles ──
