@@ -32,12 +32,14 @@ export const LABEL_H_MM = 29;
  * - 29x62 / 29x90: the printer's own AirPrint sizes, 29 mm across the roll and
  *   the length along the feed (narrow roll, or pre-cut address labels).
  */
-export const LABEL_FORMATS = ['62x29', '29x62', '29x90'] as const;
+export const LABEL_FORMATS = ['62x29', '29x62', '29x90', '90x29'] as const;
 export type LabelFormat = (typeof LABEL_FORMATS)[number];
 const FORMAT_SPEC: Record<LabelFormat, { lengthMm: number; sideways: boolean }> = {
     '62x29': { lengthMm: 62, sideways: false },
     '29x62': { lengthMm: 62, sideways: true },
     '29x90': { lengthMm: 90, sideways: true },
+    // Upright 90 x 29 page, for Brother's Smooth Print (it turns the page itself).
+    '90x29': { lengthMm: 90, sideways: false },
 };
 export function isLabelFormat(v: unknown): v is LabelFormat {
     return typeof v === 'string' && (LABEL_FORMATS as readonly string[]).includes(v);
@@ -195,10 +197,10 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
 }
 
 /** One page per copy, every page the same label. Synchronous on purpose: the iPad only allows sharing straight from a tap. */
-export function buildLabelPdf(data: LabelPdfData, copies: number, format: LabelFormat = '29x90'): Uint8Array {
+export function buildLabelPdf(data: LabelPdfData, copies: number, format: LabelFormat = '29x90', jpegQuality = 1): Uint8Array {
     const { lengthMm, sideways } = FORMAT_SPEC[format];
     const canvas = drawLabel(data, lengthMm);
-    const jpeg = dataUrlToBytes(canvas.toDataURL('image/jpeg', 1));
+    const jpeg = dataUrlToBytes(canvas.toDataURL('image/jpeg', jpegQuality));
     const n = Math.max(1, Math.floor(copies));
 
     const wPt = (lengthMm / 25.4) * 72;
@@ -259,4 +261,31 @@ export function isAppleTouchDevice(): boolean {
     if (typeof navigator === 'undefined') return false;
     return /iPad|iPhone|iPod/.test(navigator.userAgent)
         || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function toBase64(bytes: Uint8Array): string {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+}
+
+/**
+ * Link that hands the label to Brother's Smooth Print app (URL scheme
+ * `brotherwebprint://`), which sends it straight to the printer: no share
+ * sheet and no print dialog. The PDF travels inside the link as base64.
+ * `size` is Brother's label ID for the pre-cut 29 x 90 mm label (DK-1201).
+ * Reference: support.brother.com/g/s/es/htmldoc/smoothprint/
+ */
+export function buildSmoothPrintUrl(data: LabelPdfData, copies: number): string {
+    const pdf = buildLabelPdf(data, 1, '90x29', 0.8);
+    const params: [string, string][] = [
+        ['filename', 'fusionista-etiqueta.pdf'],
+        ['fileattach', toBase64(pdf)],
+        ['formatarchiveupdate', '1'],
+        ['size', 'DieCutW29H90'],
+        ['copies', String(Math.max(1, Math.floor(copies)))],
+        ['printMode', 'fit_to_page'],
+        ['halftone', 'threshold'],
+    ];
+    return `brotherwebprint://print?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
