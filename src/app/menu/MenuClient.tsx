@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { MENU_TAGS } from '@/lib/menuTags';
 import { allergenLabel, normalizeAllergens, TAG_TO_ALLERGEN } from '@/lib/allergens';
 import { MENU_GLOSSARY } from '@/lib/menuGlossary';
+import { groupMenu } from '@/lib/menuGroups';
 import { coverOf, hasMedia, photosOf, type MediaVariant } from './offline/media';
 import { useOfflineMenu } from './offline/useOfflineMenu';
 import StaffPanel, { formatClock } from './offline/StaffPanel';
@@ -196,15 +197,15 @@ export default function MenuClient({
     });
     const [lang, setLang] = useState<Lang>('en');
     const [theme, setTheme] = useState<Theme>('light');
-    // Tabbed navigation: one category shown at a time (server orders by sortOrder)
-    const [activeCategory, setActiveCategory] = useState<string | null>(categories[0]?.id ?? null);
-
-    // A sync can replace the category list; never leave the tab pointing at a
-    // category that no longer exists.
-    useEffect(() => {
-        if (activeCategory && categories.some(c => c.id === activeCategory)) return;
-        setActiveCategory(categories[0]?.id ?? null);
-    }, [categories, activeCategory]);
+    // Tabbed navigation: one GROUP of categories shown at a time (see
+    // src/lib/menuGroups.ts). The current group is derived below, so a sync
+    // that replaces the category list can never leave the tab pointing at a
+    // group that no longer exists — it falls back to the first one.
+    const [activeGroup, setActiveGroup] = useState<string | null>(null);
+    // Sub-navigation: which section of the group is under the nav right now.
+    const [activeSection, setActiveSection] = useState<string | null>(null);
+    const navRef = useRef<HTMLElement | null>(null);
+    const sectionRefs = useRef(new Map<string, HTMLElement>());
 
     // Staff panel: five quick taps on the logo, installed app only.
     const [staffOpen, setStaffOpen] = useState(false);
@@ -339,12 +340,59 @@ export default function MenuClient({
         itemsByCategory.set(item.menuCategoryId, list);
     }
 
-    const selectCategory = (id: string) => {
-        setActiveCategory(id);
+    // A section with nothing to show is left out of its group; a group whose
+    // sections are all empty keeps the first one, which prints "Coming soon".
+    const groups = groupMenu(categories).map(g => {
+        const stocked = g.sections.filter(c => (itemsByCategory.get(c.id) || []).length > 0);
+        return { ...g, sections: stocked.length > 0 ? stocked : g.sections.slice(0, 1) };
+    });
+    const currentGroup = groups.find(g => g.key === activeGroup) ?? groups[0] ?? null;
+    const sectionIdsKey = currentGroup ? currentGroup.sections.map(c => c.id).join('|') : '';
+
+    // Where the sticky nav's bottom edge sits once it is pinned.
+    const navBottom = () => {
+        const nav = navRef.current;
+        if (!nav) return 0;
+        return (parseFloat(getComputedStyle(nav).top) || 0) + nav.offsetHeight;
+    };
+
+    // Scroll spy for the sub-navigation: the active chip is the last section
+    // whose opener has passed under the nav.
+    useEffect(() => {
+        const ids = sectionIdsKey ? sectionIdsKey.split('|') : [];
+        if (ids.length < 2) { setActiveSection(null); return; }
+        const onScroll = () => {
+            const line = navBottom() + 48;
+            let current = ids[0];
+            for (const id of ids) {
+                const el = sectionRefs.current.get(id);
+                if (el && el.getBoundingClientRect().top <= line) current = id;
+            }
+            setActiveSection(current);
+        };
+        onScroll();
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll);
+        return () => {
+            window.removeEventListener('scroll', onScroll);
+            window.removeEventListener('resize', onScroll);
+        };
+    }, [sectionIdsKey]);
+
+    const selectGroup = (key: string) => {
+        setActiveGroup(key);
         window.scrollTo(0, 0);
     };
 
+    const goToSection = (id: string) => {
+        const el = sectionRefs.current.get(id);
+        if (!el) return;
+        const top = el.getBoundingClientRect().top + window.scrollY - navBottom() - 4;
+        window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion ? 'auto' : 'smooth' });
+    };
+
     const categoryName = (c: MenuCategoryData) => (lang === 'es' ? c.nameEs : c.nameEn);
+    const groupName = (g: { en: string; es: string }) => (lang === 'es' ? g.es : g.en);
     // `name` is Clover-owned on linked rows, so the app-owned nameEn wins when
     // set. Spanish falls back through nameEn before the raw Clover name.
     const itemName = (i: MenuItemData) =>
@@ -585,24 +633,74 @@ export default function MenuClient({
         );
     };
 
-    const currentCategory = categories.find(c => c.id === activeCategory) || null;
-    const currentItems = currentCategory ? (itemsByCategory.get(currentCategory.id) || []) : [];
+    /**
+     * One category of the current group: opener, favorites, grid.
+     *
+     * Featured: the category's ranked items that have a cover photo, lowest
+     * rank first, capped at 2. A rank without an image is skipped (never
+     * blank). Featured dishes sit above the grid and are removed from the
+     * regular list so no dish appears twice.
+     */
+    const renderSection = (cat: MenuCategoryData, title: string) => {
+        const sectionItems = itemsByCategory.get(cat.id) || [];
+        const featured = sectionItems
+            .filter(i => i.featuredRank != null && !!coverOf(i, mediaVariant))
+            .sort((a, b) => (a.featuredRank as number) - (b.featuredRank as number))
+            .slice(0, 2);
+        const featuredIds = new Set(featured.map(i => i.id));
+        const regularItems = sectionItems.filter(i => !featuredIds.has(i.id));
+        // Category subtitle in the active language only — no cross-language fallback.
+        const sectionLead = (lang === 'es' ? cat.subtitleEs : cat.subtitleEn)?.trim() || null;
+        return (
+            <section
+                key={cat.id}
+                className="mp-group-section"
+                ref={el => {
+                    if (el) sectionRefs.current.set(cat.id, el);
+                    else sectionRefs.current.delete(cat.id);
+                }}
+            >
+                {/* Gold rule, emblem, gold rule — then the name in spaced
+                    caps, then the category's own subtitle. */}
+                <div className="mp-section-crest" aria-hidden="true">
+                    <span className="mp-rule-gold" />
+                    <img className="mp-crest-emblem" src="/menu/emblem.png" alt="" />
+                    <span className="mp-rule-gold" />
+                </div>
+                <h2 className="mp-section-title">{title}</h2>
+                {sectionLead && <p className="mp-section-lead">{sectionLead}</p>}
+                {sectionItems.length === 0 ? (
+                    <p className="mp-comingsoon">{t.comingSoon}</p>
+                ) : (
+                    <>
+                        {/* Favorites sit above the grid, not inside it: the
+                            count drives the whole treatment (one banner vs two
+                            tall frames), which a grid child spanning columns
+                            cannot express. */}
+                        {featured.length > 0 && (
+                            <>
+                                <div className={`mp-favs mp-favs-${featured.length}`}>
+                                    {featured.map(renderFavorite)}
+                                </div>
+                                {/* Closes the favorites before the grid
+                                    starts. See .mp-fav-rule. */}
+                                <div className="mp-fav-rule" aria-hidden="true" />
+                            </>
+                        )}
+                        {regularItems.length > 0 && (
+                            <div className="mp-grid">
+                                {regularItems.map(renderDish)}
+                            </div>
+                        )}
+                    </>
+                )}
+            </section>
+        );
+    };
 
-    // Featured: this category's ranked items that have a cover photo, lowest
-    // rank first, capped at 2. A rank without an image is skipped (never blank).
-    // Featured dishes render as the FIRST cards in the grid and are removed
-    // from the regular list so no dish appears twice.
-    const featured = currentItems
-        .filter(i => i.featuredRank != null && !!coverOf(i, mediaVariant))
-        .sort((a, b) => (a.featuredRank as number) - (b.featuredRank as number))
-        .slice(0, 2);
-    const featuredIds = new Set(featured.map(i => i.id));
-    const regularItems = currentItems.filter(i => !featuredIds.has(i.id));
-
-    // Category subtitle in the active language only — no cross-language fallback.
-    const sectionLead = currentCategory
-        ? (lang === 'es' ? currentCategory.subtitleEs : currentCategory.subtitleEn)?.trim() || null
-        : null;
+    const groupItems = currentGroup
+        ? currentGroup.sections.flatMap(c => itemsByCategory.get(c.id) || [])
+        : [];
 
     /**
      * The dish lightbox: a photo box standing on the dark backdrop, a 14px
@@ -850,18 +948,38 @@ export default function MenuClient({
                 )}
             </header>
 
-            {categories.length > 0 && (
-                <nav className="mp-catbar" aria-label="Categories">
-                    {categories.map(cat => (
-                        <button
-                            key={cat.id}
-                            aria-pressed={activeCategory === cat.id}
-                            className={`mp-tab${activeCategory === cat.id ? ' mp-tab-active' : ''}`}
-                            onClick={() => selectCategory(cat.id)}
-                        >
-                            {categoryName(cat)}
-                        </button>
-                    ))}
+            {/* Two rows pinned together: the five groups, and under them the
+                sections of the chosen group (only when it has more than one).
+                A chip scrolls to its section; the page's scroll position
+                decides which chip is lit. */}
+            {groups.length > 0 && (
+                <nav className="mp-nav" aria-label="Categories" ref={navRef}>
+                    <div className="mp-catbar">
+                        {groups.map(g => (
+                            <button
+                                key={g.key}
+                                aria-pressed={currentGroup?.key === g.key}
+                                className={`mp-tab${currentGroup?.key === g.key ? ' mp-tab-active' : ''}`}
+                                onClick={() => selectGroup(g.key)}
+                            >
+                                {groupName(g)}
+                            </button>
+                        ))}
+                    </div>
+                    {currentGroup && currentGroup.sections.length > 1 && (
+                        <div className="mp-subbar">
+                            {currentGroup.sections.map(c => (
+                                <button
+                                    key={c.id}
+                                    aria-current={activeSection === c.id ? 'true' : undefined}
+                                    className={`mp-subtab${activeSection === c.id ? ' mp-subtab-active' : ''}`}
+                                    onClick={() => goToSection(c.id)}
+                                >
+                                    {categoryName(c)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                 </nav>
             )}
 
@@ -888,61 +1006,33 @@ export default function MenuClient({
             {categories.length === 0 ? (
                 <p className="mp-empty">{t.empty}</p>
             ) : (
-                currentCategory && (
+                currentGroup && (
                     <main className="mp-main">
-                        {/* key remounts the section per tab so the opacity fade replays */}
-                        <section key={currentCategory.id} className="mp-section-fade">
-                            {/* Gold rule, emblem, gold rule — then the name in
-                                spaced caps, then the category's own subtitle. */}
-                            <div className="mp-section-crest" aria-hidden="true">
-                                <span className="mp-rule-gold" />
-                                <img className="mp-crest-emblem" src="/menu/emblem.png" alt="" />
-                                <span className="mp-rule-gold" />
-                            </div>
-                            <h2 className="mp-section-title">{categoryName(currentCategory)}</h2>
-                            {sectionLead && <p className="mp-section-lead">{sectionLead}</p>}
-                            {currentItems.length === 0 ? (
-                                <p className="mp-comingsoon">{t.comingSoon}</p>
-                            ) : (
-                                <>
-                                    {/* Favorites sit above the grid, not inside it:
-                                        the count drives the whole treatment (one
-                                        banner vs two tall frames), which a grid
-                                        child spanning columns cannot express. */}
-                                    {featured.length > 0 && (
-                                        <>
-                                            <div className={`mp-favs mp-favs-${featured.length}`}>
-                                                {featured.map(renderFavorite)}
-                                            </div>
-                                            {/* Closes the favorites before the
-                                                grid starts. See .mp-fav-rule. */}
-                                            <div className="mp-fav-rule" aria-hidden="true" />
-                                        </>
-                                    )}
-                                    {regularItems.length > 0 && (
-                                        <div className="mp-grid">
-                                            {regularItems.map(renderDish)}
-                                        </div>
-                                    )}
-                                    {/* Footnote before the sign-off: the asterisk
-                                        on a dish above has to resolve somewhere
-                                        on the same screenful. The cross-contact
-                                        line rides with it, since a kitchen that
-                                        serves anything raw is the one where it
-                                        matters most. */}
-                                    {currentItems.some(i => i.servedRaw) && (
-                                        <div className="mp-advisory">
-                                            <p>{t.rawAdvisory}</p>
-                                            <p>{t.crossContact}</p>
-                                        </div>
-                                    )}
-                                    <div className="mp-section-end">
-                                        <img className="mp-end-emblem" src="/menu/emblem.png" alt="" aria-hidden="true" />
-                                        <span className="mp-end-text">Buen provecho</span>
-                                    </div>
-                                </>
+                        {/* key remounts the group per tab so the opacity fade replays */}
+                        <div key={currentGroup.key} className="mp-section-fade">
+                            {/* A group with a single section is titled by the
+                                tab itself, so the tab and the page agree. */}
+                            {currentGroup.sections.map(c =>
+                                renderSection(c, currentGroup.sections.length > 1 ? categoryName(c) : groupName(currentGroup)),
                             )}
-                        </section>
+                            {/* Footnote before the sign-off: the asterisk on a
+                                dish above has to resolve somewhere on the same
+                                page. The cross-contact line rides with it,
+                                since a kitchen that serves anything raw is the
+                                one where it matters most. */}
+                            {groupItems.some(i => i.servedRaw) && (
+                                <div className="mp-advisory">
+                                    <p>{t.rawAdvisory}</p>
+                                    <p>{t.crossContact}</p>
+                                </div>
+                            )}
+                            {groupItems.length > 0 && (
+                                <div className="mp-section-end">
+                                    <img className="mp-end-emblem" src="/menu/emblem.png" alt="" aria-hidden="true" />
+                                    <span className="mp-end-text">Buen provecho</span>
+                                </div>
+                            )}
+                        </div>
                     </main>
                 )
             )}

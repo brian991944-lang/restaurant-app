@@ -448,33 +448,43 @@
   cursor: default;
 }
 
-/* ---------- Sticky category nav (text tabs) ---------- */
+/* ---------- Sticky category nav (group tabs + section chips) ---------- */
 
-.mp-catbar {
+/* The pinned block. Both rows live in here so they stick as one. */
+.mp-nav {
   position: sticky;
   /* Pins BELOW the status bar strip, not under it — otherwise the scrim would
      cover the top of the tabs. Zero in a browser tab, so nothing moves there. */
   top: env(safe-area-inset-top, 0px);
   z-index: 20;
-  display: flex;
-  gap: 28px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 6px 24px 0;
-  /* The bar spans the viewport like the leather above it — otherwise its
-     hairline and shadow would stop short of both edges under a full-width
-     header. The third term pushes the tabs in to the 980px column so they
-     start where the dishes do; it goes negative on a narrow screen, where
-     max() then falls back to the gutter. */
-  padding-left: max(24px, env(safe-area-inset-left, 0px), calc((100% - 980px) / 2));
-  padding-right: max(24px, env(safe-area-inset-right, 0px), calc((100% - 980px) / 2));
   background-color: var(--m-bg);
   border-bottom: 1px solid var(--m-hairline);
   box-shadow: 0 4px 12px rgba(28, 20, 16, 0.06);
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-.mp-catbar::-webkit-scrollbar {
+.mp-catbar,
+.mp-subbar {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The bar spans the viewport like the leather above it — otherwise its
+     hairline and shadow would stop short of both edges under a full-width
+     header. The third term pushes the tabs in to the 980px column so they
+     start where the dishes do; it goes negative on a narrow screen, where
+     max() then falls back to the gutter. */
+  padding-left: max(16px, env(safe-area-inset-left, 0px), calc((100% - 980px) / 2));
+  padding-right: max(16px, env(safe-area-inset-right, 0px), calc((100% - 980px) / 2));
+}
+
+.mp-catbar {
+  gap: 6px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.mp-catbar::-webkit-scrollbar,
+.mp-subbar::-webkit-scrollbar {
   display: none;
 }
 
@@ -487,18 +497,54 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   white-space: nowrap;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 10px 0 8px;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 8px 16px 7px;
   color: var(--m-muted);
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
+/* The chosen group: filled in the leather's teal with a gold edge, so it is
+   unmistakable at a glance from across the table. */
 .mp-tab.mp-tab-active {
-  color: var(--m-ink);
-  border-bottom-color: var(--m-gold-light);
+  background-color: var(--m-header);
+  border-color: var(--m-gold-light);
+  color: var(--m-header-ink);
+}
+
+/* Second row: the sections of the chosen group. Quieter than the tabs above —
+   body face, no caps — so the two levels never read as one list. */
+.mp-subbar {
+  gap: 8px;
+  padding-top: 0;
+  padding-bottom: 8px;
+}
+
+.mp-subtab {
+  font-family: var(--m-body);
+  font-size: 16px;
+  white-space: nowrap;
+  background-color: transparent;
+  border: 1px solid var(--m-hairline);
+  border-radius: 999px;
+  padding: 4px 14px 5px;
+  color: var(--m-desc);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mp-subtab.mp-subtab-active {
+  background-color: var(--m-gold-light);
+  border-color: var(--m-gold-light);
+  color: #2c241c;
+}
+
+/* Sections of one group stacked on a page: air between one section's last
+   dish and the next section's crest. */
+.mp-group-section + .mp-group-section {
+  margin-top: 44px;
 }
 
 /* ---------- Sections ---------- */
