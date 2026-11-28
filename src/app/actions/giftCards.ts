@@ -7,7 +7,9 @@ import { formatMoney, toCents } from '@/lib/money';
 import { isAdminSession } from '@/lib/adminGuard';
 import { renderGiftCardPdf } from '@/lib/giftCard/render';
 import { DEFAULT_DESIGN, isGiftCardDesign, type GiftCardDesign } from '@/lib/giftCard/designs';
-import { sendGiftCardEmail } from '@/lib/giftCard/email';
+import {
+    EXPIRY_YEARS, MIN_CENTS, MAX_CENTS, isEmail, clean, designOf, cardDate, addYearsNy, uniqueCode, deliver,
+} from '@/lib/giftCard/core';
 
 /**
  * Gift cards: issued from the app by any Salón employee, emailed at once from
@@ -20,77 +22,19 @@ import { sendGiftCardEmail } from '@/lib/giftCard/email';
  * fields move.
  *
  * Expiry is two years from the issue date (New Jersey's 24-month minimum).
- * Money is integer cents throughout.
+ * Money is integer cents throughout. Shared internals live in lib/giftCard/core.ts.
  */
 
 const ROUTE = '/[locale]/gift-cards';
 
-/** Two calendar years, by decision (NJ minimum). */
-const EXPIRY_YEARS = 2;
-
-/** Issued amounts outside this range are a typo, not a sale. */
-const MIN_CENTS = 500;
-const MAX_CENTS = 200_000;
-
-/** Code alphabet: no 0/O/1/I so a code read over the phone can't be misheard. */
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CODE_PREFIX = 'FUS';
-const CODE_LENGTH = 6;
-
 export type GiftCardErrorKey =
     | 'err_amount' | 'err_email' | 'err_purchaser_email' | 'err_not_found'
     | 'err_not_active' | 'err_redeem_amount' | 'err_redeem_over'
-    | 'err_admin_only' | 'err_reason' | 'err_issuer' | 'err_signature' | 'err_toast_check' | 'save_failed';
+    | 'err_admin_only' | 'err_reason' | 'err_issuer' | 'err_signature' | 'err_toast_check'
+    | 'err_claimed' | 'save_failed';
 
 type Fail = { success: false; error: string; errorKey: GiftCardErrorKey };
 const fail = (errorKey: GiftCardErrorKey, error: string): Fail => ({ success: false, error, errorKey });
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const isEmail = (s: string) => EMAIL_RE.test(s);
-
-const NY = 'America/New_York';
-
-/** 'MM/DD/YYYY' in New York, as printed on the card. */
-function cardDate(d: Date): string {
-    return new Intl.DateTimeFormat('en-US', { timeZone: NY, month: '2-digit', day: '2-digit', year: 'numeric' }).format(d);
-}
-
-/** 'November 25, 2026' in New York, as written in the email. */
-function longDate(d: Date): string {
-    return new Intl.DateTimeFormat('en-US', { timeZone: NY, month: 'long', day: 'numeric', year: 'numeric' }).format(d);
-}
-
-/** Same calendar day `years` on, in New York; Feb 29 lands on Feb 28. */
-function addYearsNy(from: Date, years: number): Date {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: NY, year: 'numeric', month: 'numeric', day: 'numeric' })
-        .formatToParts(from);
-    const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
-    const y = get('year') + years;
-    const m = get('month');
-    const d = Math.min(get('day'), new Date(Date.UTC(y, m, 0)).getUTCDate());
-    // End of that day in New York (EST/EDT); good enough for a two-year expiry.
-    return new Date(Date.UTC(y, m - 1, d, 23 + 5, 59, 59));
-}
-
-function randomCode(): string {
-    let s = CODE_PREFIX;
-    for (let i = 0; i < CODE_LENGTH; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    return s;
-}
-
-async function uniqueCode(): Promise<string> {
-    for (let i = 0; i < 10; i++) {
-        const code = randomCode();
-        const taken = await prisma.giftCard.findUnique({ where: { code }, select: { id: true } });
-        if (!taken) return code;
-    }
-    throw new Error('No se pudo generar un código único');
-}
-
-const clean = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-
-/** The `occasion` column holds the design key; anything else (older rows) renders on the default design. */
-const designOf = (occasion: string | null): GiftCardDesign => (isGiftCardDesign(occasion) ? occasion : DEFAULT_DESIGN);
 
 export interface IssueGiftCardInput {
     amount: string | number;
@@ -174,42 +118,6 @@ export async function issueGiftCard(input: IssueGiftCardInput): Promise<IssueGif
     const sent = await deliver(card.id);
     revalidatePath(ROUTE, 'page');
     return { success: true, id: card.id, code: card.code, emailStatus: sent.ok ? 'ENVIADO' : 'ERROR', emailError: sent.ok ? null : sent.error };
-}
-
-/** Build the PDF and send the email for an existing card; records the result on the row. */
-async function deliver(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
-    const c = await prisma.giftCard.findUnique({ where: { id } });
-    if (!c) return { ok: false, error: 'Tarjeta no encontrada' };
-    try {
-        const amount = formatMoney(c.amountCents);
-        const pdf = await renderGiftCardPdf({
-            design: designOf(c.occasion),
-            to: c.toNames ?? '',
-            amount,
-            from: c.fromNames ?? '',
-            expires: cardDate(c.expiresAt),
-            code: c.code,
-        });
-        await sendGiftCardEmail({
-            toNames: c.toNames ?? '',
-            fromNames: c.fromNames ?? '',
-            amount,
-            code: c.code,
-            issued: longDate(c.issuedAt),
-            expires: longDate(c.expiresAt),
-            message: c.message ?? '',
-            recipientEmail: c.recipientEmail,
-            purchaserEmail: c.purchaserEmail ?? '',
-            pdf,
-        });
-        await prisma.giftCard.update({ where: { id }, data: { emailStatus: 'ENVIADO', emailSentAt: new Date(), emailError: null } });
-        return { ok: true };
-    } catch (e) {
-        const error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
-        console.error('[giftCards] send failed', c.code, error);
-        await prisma.giftCard.update({ where: { id }, data: { emailStatus: 'ERROR', emailError: error } }).catch(() => undefined);
-        return { ok: false, error };
-    }
 }
 
 export type ResendResult = { success: true; emailStatus: 'ENVIADO' | 'ERROR'; emailError: string | null } | Fail;
@@ -398,4 +306,138 @@ export async function listGiftCards(q = '', limit = 200): Promise<GiftCardRow[]>
             id: x.id, amountCents: x.amountCents, toastCheck: x.toastCheck, note: x.note, byName: x.byName, at: x.at.toISOString(),
         })),
     }));
+}
+
+// ─────────────────────────────────────────────────────────────
+// Claim links: the server records the sale and sends the customer a link;
+// the customer fills in names, design and email; the card is issued then.
+
+/** How long a link stays usable. */
+const CLAIM_LINK_DAYS = 60;
+
+export type ClaimRow = {
+    id: string;
+    token: string;
+    amountCents: number;
+    toastCheck: string | null;
+    issuedByName: string;
+    firmaPath: string | null;
+    firmaBox: string | null;
+    confirmedAt: string | null;
+    confirmedByName: string | null;
+    expiresAt: string;
+    claimedAt: string | null;
+    cancelledAt: string | null;
+    createdAt: string;
+    card: { id: string; code: string; toNames: string | null; recipientEmail: string; emailStatus: 'PENDIENTE_ENVIO' | 'ENVIADO' | 'ERROR' } | null;
+};
+
+function claimRow(r: {
+    id: string; token: string; amountCents: number; toastCheck: string | null; issuedByName: string;
+    firmaPath: string | null; firmaBox: string | null; confirmedAt: Date | null; confirmedByName: string | null;
+    expiresAt: Date; claimedAt: Date | null; cancelledAt: Date | null; createdAt: Date;
+    giftCard: { id: string; code: string; toNames: string | null; recipientEmail: string; emailStatus: 'PENDIENTE_ENVIO' | 'ENVIADO' | 'ERROR' } | null;
+}): ClaimRow {
+    return {
+        id: r.id, token: r.token, amountCents: r.amountCents, toastCheck: r.toastCheck, issuedByName: r.issuedByName,
+        firmaPath: r.firmaPath, firmaBox: r.firmaBox,
+        confirmedAt: r.confirmedAt?.toISOString() ?? null, confirmedByName: r.confirmedByName,
+        expiresAt: r.expiresAt.toISOString(), claimedAt: r.claimedAt?.toISOString() ?? null,
+        cancelledAt: r.cancelledAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString(),
+        card: r.giftCard,
+    };
+}
+
+const CLAIM_CARD_SELECT = { id: true, code: true, toNames: true, recipientEmail: true, emailStatus: true } as const;
+
+export type CreateClaimResult = { success: true; claim: ClaimRow } | Fail;
+
+/**
+ * Create a link for the customer. The server picks the amount, signs, and
+ * (ideally) enters the Toast check #; with the check # the link is live at
+ * once, without it the link shows "pending" to the customer until someone
+ * confirms it in the app.
+ */
+export async function createClaimLink(input: { amount: string | number; toastCheck?: string; issuedByName?: string; firmaPath?: string; firmaBox?: string }): Promise<CreateClaimResult> {
+    const amountCents = toCents(input.amount);
+    if (amountCents < MIN_CENTS || amountCents > MAX_CENTS) return fail('err_amount', 'El monto debe estar entre $5.00 y $2,000.00.');
+    const issuedByName = clean(input.issuedByName, 80);
+    if (!issuedByName) return fail('err_issuer', 'Elige quién emite la tarjeta.');
+    const firmaPath = clean(input.firmaPath, 20_000);
+    const firmaBox = clean(input.firmaBox, 40);
+    if (!firmaPath || !firmaBox) return fail('err_signature', 'Falta la firma de quien emite la tarjeta.');
+    const toastCheck = clean(input.toastCheck, 40);
+    try {
+        const { randomBytes } = await import('node:crypto');
+        const now = new Date();
+        const r = await prisma.giftCardClaim.create({
+            data: {
+                token: randomBytes(18).toString('base64url'),
+                amountCents,
+                toastCheck: toastCheck || null,
+                issuedByName,
+                firmaPath,
+                firmaBox,
+                confirmedAt: toastCheck ? now : null,
+                confirmedByName: toastCheck ? issuedByName : null,
+                expiresAt: new Date(now.getTime() + CLAIM_LINK_DAYS * 86_400_000),
+            },
+            include: { giftCard: { select: CLAIM_CARD_SELECT } },
+        });
+        revalidatePath(ROUTE, 'page');
+        return { success: true, claim: claimRow(r) };
+    } catch (e) {
+        console.error('[giftCards] createClaimLink failed', e);
+        return fail('save_failed', 'No se pudo crear el enlace.');
+    }
+}
+
+/** Newest first; claimed links older than 60 days drop off. */
+export async function listClaimLinks(): Promise<ClaimRow[]> {
+    const since = new Date(Date.now() - CLAIM_LINK_DAYS * 86_400_000);
+    const rows = await prisma.giftCardClaim.findMany({
+        where: { OR: [{ claimedAt: null }, { claimedAt: { gte: since } }] },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+        include: { giftCard: { select: CLAIM_CARD_SELECT } },
+    });
+    return rows.map(claimRow);
+}
+
+/** Record the Toast check # (and the signature if missing) on a link; this is what makes it usable. */
+export async function confirmClaimLink(input: { id: string; toastCheck: string; byName?: string; firmaPath?: string; firmaBox?: string }): Promise<ConfirmResult> {
+    const toastCheck = clean(input.toastCheck, 40);
+    if (!toastCheck) return fail('err_toast_check', 'Indica el número de check de Toast.');
+    const c = await prisma.giftCardClaim.findUnique({ where: { id: input.id }, select: { firmaPath: true, firmaBox: true, issuedByName: true, cancelledAt: true, claimedAt: true, giftCardId: true } });
+    if (!c) return fail('err_not_found', 'Enlace no encontrado.');
+    if (c.cancelledAt) return fail('err_not_active', 'El enlace está cancelado.');
+    const firmaPath = c.firmaPath ?? clean(input.firmaPath, 20_000);
+    const firmaBox = c.firmaBox ?? clean(input.firmaBox, 40);
+    if (!firmaPath || !firmaBox) return fail('err_signature', 'Falta la firma de quien confirma.');
+    const confirmedAt = new Date();
+    const confirmedByName = clean(input.byName, 80) || c.issuedByName;
+    try {
+        await prisma.$transaction(async (tx) => {
+            await tx.giftCardClaim.update({ where: { id: input.id }, data: { toastCheck, firmaPath, firmaBox, confirmedAt, confirmedByName } });
+            // A card already issued from this link inherits the confirmation.
+            if (c.giftCardId) {
+                await tx.giftCard.update({ where: { id: c.giftCardId }, data: { toastCheck, firmaPath, firmaBox, confirmedAt, confirmedByName } });
+            }
+        });
+    } catch (e) {
+        console.error('[giftCards] confirmClaimLink failed', e);
+        return fail('save_failed', 'No se pudo confirmar el enlace.');
+    }
+    revalidatePath(ROUTE, 'page');
+    return { success: true, confirmedAt: confirmedAt.toISOString() };
+}
+
+/** Cancel an unused link (a wrong amount, a sale that fell through). A claimed link cannot be cancelled — void the card instead. */
+export async function cancelClaimLink(id: string): Promise<{ success: true } | Fail> {
+    const c = await prisma.giftCardClaim.findUnique({ where: { id }, select: { claimedAt: true } });
+    if (!c) return fail('err_not_found', 'Enlace no encontrado.');
+    if (c.claimedAt) return fail('err_claimed', 'El cliente ya usó este enlace; anula la tarjeta en su lugar.');
+    await prisma.giftCardClaim.update({ where: { id }, data: { cancelledAt: new Date() } });
+    revalidatePath(ROUTE, 'page');
+    return { success: true };
 }

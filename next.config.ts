@@ -19,6 +19,7 @@ const nextConfig = {
   // make sure the files ship with the serverless function on Vercel.
   outputFileTracingIncludes: {
     '/[locale]/gift-cards': ['./src/lib/giftCard/assets/**', './public/gift-card/**'],
+    '/gc/[token]': ['./src/lib/giftCard/assets/**', './public/gift-card/**'],
   },
 };
 

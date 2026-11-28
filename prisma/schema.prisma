@@ -1882,6 +1882,7 @@ model GiftCard {
   updatedAt      DateTime            @updatedAt
 
   redemptions    GiftCardRedemption[]
+  claim          GiftCardClaim?
 
   @@index([status])
   @@index([issuedAt])
@@ -1898,4 +1899,27 @@ model GiftCardRedemption {
   at          DateTime @default(now())
 
   @@index([giftCardId])
+}
+
+// A link sent to the customer so they fill in their own card (names, design,
+// email). One-time: `token` is the URL, `claimedAt` closes it. The link only
+// works once the sale is confirmed (`confirmedAt`: server signed + Toast check #).
+model GiftCardClaim {
+  id              String    @id @default(cuid())
+  token           String    @unique
+  amountCents     Int
+  toastCheck      String?
+  issuedByName    String
+  firmaPath       String?
+  firmaBox        String?
+  confirmedAt     DateTime?
+  confirmedByName String?
+  expiresAt       DateTime                // the link's own validity, not the card's
+  claimedAt       DateTime?
+  giftCardId      String?   @unique
+  giftCard        GiftCard? @relation(fields: [giftCardId], references: [id])
+  cancelledAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([createdAt])
 }

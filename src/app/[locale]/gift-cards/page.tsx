@@ -1,6 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { getWaitStaff } from '@/app/actions/clover';
-import { listGiftCards } from '@/app/actions/giftCards';
+import { listGiftCards, listClaimLinks } from '@/app/actions/giftCards';
 import GiftCardsView from './GiftCardsView';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function GiftCardsPage() {
     const t = await getTranslations('GiftCards');
-    const [{ staff }, cards] = await Promise.all([getWaitStaff(), listGiftCards()]);
+    const [{ staff }, cards, claims] = await Promise.all([getWaitStaff(), listGiftCards(), listClaimLinks()]);
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '1100px', margin: '0 auto', padding: '1.5rem' }}>
@@ -20,7 +20,7 @@ export default async function GiftCardsPage() {
                 <h1 style={{ fontSize: '2.5rem', margin: 0, color: 'var(--text-primary)' }}>{t('title')}</h1>
                 <p style={{ color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>{t('subtitle')}</p>
             </div>
-            <GiftCardsView staff={staff} initialCards={cards} />
+            <GiftCardsView staff={staff} initialCards={cards} initialClaims={claims} />
         </div>
     );
 }

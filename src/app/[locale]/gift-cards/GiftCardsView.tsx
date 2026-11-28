@@ -7,11 +7,13 @@ import { useAdmin } from '@/components/AdminContext';
 import { formatMoney, toCents } from '@/lib/money';
 import SenderPicker, { type SenderPickerPerson } from '@/components/ui/SenderPicker';
 import SignaturePad, { type SignatureValue } from '@/components/ui/SignaturePad';
-import { GIFT_CARD_DESIGNS, DEFAULT_DESIGN, DESIGN_GEOMETRY, designImageUrl, designThumbUrl, isGiftCardDesign, type GiftCardDesign } from '@/lib/giftCard/designs';
+import { GIFT_CARD_DESIGNS, DEFAULT_DESIGN, designThumbUrl, isGiftCardDesign, type GiftCardDesign } from '@/lib/giftCard/designs';
+import GiftCardPreview from '@/components/GiftCardPreview';
 import {
     issueGiftCard, resendGiftCard, redeemGiftCard, voidGiftCard, confirmGiftCard, listGiftCards, getGiftCardPdf,
-    type GiftCardRow, type GiftCardErrorKey,
+    type GiftCardRow, type GiftCardErrorKey, type ClaimRow,
 } from '@/app/actions/giftCards';
+import ClaimLinks from './ClaimLinks';
 
 type Staff = { id: string; name: string };
 
@@ -65,7 +67,7 @@ function downloadBytes(bytes: number[], filename: string) {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export default function GiftCardsView({ staff, initialCards }: { staff: Staff[]; initialCards: GiftCardRow[] }) {
+export default function GiftCardsView({ staff, initialCards, initialClaims }: { staff: Staff[]; initialCards: GiftCardRow[]; initialClaims: ClaimRow[] }) {
     const t = useTranslations('GiftCards');
     const locale = useLocale();
     const { isAdmin } = useAdmin();
@@ -84,6 +86,8 @@ export default function GiftCardsView({ staff, initialCards }: { staff: Staff[];
     return (
         <>
             <IssueForm staff={staff} onIssued={(msg, tone) => { setNotice({ tone, text: msg }); refresh(''); setQuery(''); }} errText={errText} />
+
+            <ClaimLinks staff={staff} initialClaims={initialClaims} />
 
             {notice && (
                 <div role="status" style={{ padding: '0.9rem 1.2rem', borderRadius: '10px', background: TONES[notice.tone === 'ok' ? 'ok' : 'bad'].bg, color: TONES[notice.tone === 'ok' ? 'ok' : 'bad'].fg, fontWeight: 600 }}>
@@ -520,63 +524,14 @@ function previewExpiry(): string {
     return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`;
 }
 
-/**
- * Live preview of the card: the chosen design with the typed values laid on
- * its lines, using the same geometry the PDF uses. Sizes follow the box
- * width (container query units), so it is faithful at any width. The code
- * is not known until the card is saved, so a placeholder is shown.
- */
+/** The staff form's preview: wraps the shared component with the typed values. */
 function CardPreview({ design, to, amount, from }: { design: GiftCardDesign; to: string; amount: string; from: string }) {
     const t = useTranslations('GiftCards');
-    const geo = DESIGN_GEOMETRY[design];
     const cents = toCents(amount);
-    const values: Record<keyof typeof geo.rows, string> = {
-        to: to.trim(),
-        amount: cents > 0 ? formatMoney(cents) : '',
-        from: from.trim(),
-        expires: previewExpiry(),
-        code: 'FUS······',
-    };
-    const color = `rgb(${geo.color[0]}, ${geo.color[1]}, ${geo.color[2]})`;
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             <span style={label}>{t('preview')}</span>
-            <style>{`@font-face { font-family: 'Belleza GC'; src: url('/gift-card/Belleza-Regular.ttf') format('truetype'); font-display: swap; }`}</style>
-            <div style={{ containerType: 'inline-size', width: '100%', maxWidth: '760px' }}>
-                <div style={{ position: 'relative', width: '100%', aspectRatio: '1536 / 1024', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.2)', background: 'var(--bg-secondary)' }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={designImageUrl(design)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }} />
-                    {(Object.keys(geo.rows) as (keyof typeof geo.rows)[]).map(k => {
-                        const line = geo.rows[k];
-                        const v = values[k];
-                        if (!v) return null;
-                        return (
-                            <span
-                                key={k}
-                                style={{
-                                    position: 'absolute',
-                                    left: `${(line.x0 / 1536) * 100}%`,
-                                    width: `${((line.x1 - line.x0) / 1536) * 100}%`,
-                                    bottom: `${((1024 - line.y + 9) / 1024) * 100}%`,
-                                    fontFamily: "'Belleza GC', 'Belleza', sans-serif",
-                                    fontSize: `${(geo.fontSize / 1536) * 100}cqw`,
-                                    lineHeight: 1,
-                                    color,
-                                    textAlign: 'center',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    padding: '0 0.5%',
-                                    boxSizing: 'border-box',
-                                    opacity: k === 'code' ? 0.45 : 1,
-                                }}
-                            >
-                                {v}
-                            </span>
-                        );
-                    })}
-                </div>
-            </div>
+            <GiftCardPreview design={design} to={to} amount={cents > 0 ? formatMoney(cents) : ''} from={from} expires={previewExpiry()} code="FUS······" codePlaceholder />
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{t('preview_hint')}</span>
         </div>
     );
