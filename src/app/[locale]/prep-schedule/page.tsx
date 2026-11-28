@@ -145,6 +145,26 @@ export default function PrepSchedulePage() {
         setIsLoading(false);
     };
 
+    // Quick add on the Hoy list: a cook did something that was not planned.
+    // It joins today's list and is completed like any other task.
+    const [quickAddOpen, setQuickAddOpen] = useState(false);
+    const [quickAddQuery, setQuickAddQuery] = useState('');
+    const [quickAdding, setQuickAdding] = useState(false);
+
+    const handleQuickAddTask = async (ingredientId: string) => {
+        if (quickAdding) return;
+        setQuickAdding(true);
+        const res = await createManualPrepAssignment(ingredientId, new Date(), false, 0, cookFilter || undefined);
+        if (res.success) {
+            setMorningTasks(await getDailyPrepTasks(new Date()));
+            setQuickAddOpen(false);
+            setQuickAddQuery('');
+        } else {
+            alert(t('PrepSchedule.quick_add_failed'));
+        }
+        setQuickAdding(false);
+    };
+
     const [showRecurringForm, setShowRecurringForm] = useState(false);
     const [newRecurringTask, setNewRecurringTask] = useState('');
     const [newRecurringBase, setNewRecurringBase] = useState('');
@@ -691,6 +711,61 @@ export default function PrepSchedulePage() {
                             {prepUsers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                     </div>
+                    {dayView === 'hoy' && (() => {
+                        const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                        const q = fold(quickAddQuery.trim());
+                        const onList = new Set(morningTasks.map(mt => mt.ingredientId));
+                        const options = prepItems
+                            .filter(item => !fold(item.category?.name || '').includes('descongelar'))
+                            .filter(item => !q || fold(`${item.nameEs || ''} ${item.name}`).includes(q))
+                            .slice(0, 40);
+                        return (
+                            <div style={{ position: 'relative' }}>
+                                {!quickAddOpen ? (
+                                    <button
+                                        onClick={() => setQuickAddOpen(true)}
+                                        className="btn-secondary"
+                                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', borderRadius: '8px', fontSize: '0.95rem', whiteSpace: 'nowrap' }}>
+                                        <Plus size={16} /> {t('PrepSchedule.quick_add_btn')}
+                                    </button>
+                                ) : (
+                                    <>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                            <input
+                                                autoFocus
+                                                value={quickAddQuery}
+                                                onChange={(e) => setQuickAddQuery(e.target.value)}
+                                                placeholder={t('PrepSchedule.quick_add_placeholder')}
+                                                style={{ width: '260px', maxWidth: '70vw', padding: '0.5rem 0.8rem', borderRadius: '8px', background: 'var(--bg-secondary)', color: 'var(--text-primary)', border: '1px solid var(--accent-primary)', fontSize: '0.95rem' }} />
+                                            <button
+                                                onClick={() => { setQuickAddOpen(false); setQuickAddQuery(''); }}
+                                                aria-label={t('PrepSchedule.cancel')}
+                                                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.4rem', display: 'flex' }}>
+                                                <X size={18} />
+                                            </button>
+                                        </div>
+                                        <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 30, width: '320px', maxWidth: '85vw', maxHeight: '320px', overflowY: 'auto', background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '10px', boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>
+                                            {options.length === 0 ? (
+                                                <div style={{ padding: '0.8rem 1rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{t('PrepSchedule.quick_add_empty')}</div>
+                                            ) : options.map(item => {
+                                                const already = onList.has(item.id);
+                                                return (
+                                                    <button
+                                                        key={item.id}
+                                                        disabled={already || quickAdding}
+                                                        onClick={() => handleQuickAddTask(item.id)}
+                                                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.7rem 1rem', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border)', color: already ? 'var(--text-secondary)' : 'var(--text-primary)', cursor: already ? 'default' : 'pointer', fontSize: '0.95rem' }}>
+                                                        <span>{item.nameEs || item.name}</span>
+                                                        {already && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{t('PrepSchedule.quick_add_already')}</span>}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {isLoading ? (
