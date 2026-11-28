@@ -117,7 +117,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
     // '/sales' stays: it now redirects into Analytics, and a non-admin must be
     // turned away before the redirect rather than after it.
-    const restrictedRoutes = ['/purchases', '/menu', '/sales', '/analytics', '/data', '/finanzas', '/almacen', '/hoy', '/ventas', '/mas'];
+    // '/etiquetas' is admin only: cooks print labels from their completed tasks in Preparaciones.
+    const restrictedRoutes = ['/purchases', '/menu', '/sales', '/analytics', '/data', '/finanzas', '/almacen', '/hoy', '/ventas', '/mas', '/etiquetas'];
     const isRestricted = restrictedRoutes.some(route => pathname.includes(route));
     const onLockPage = /^\/(en|es)\/admin(\/|$)/.test(pathname);
     // Admin phone, locked: the fingerprint screen covers whatever page it opened

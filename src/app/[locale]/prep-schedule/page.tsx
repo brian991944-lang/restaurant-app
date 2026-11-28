@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations, useLocale } from 'next-intl';
-import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays } from 'lucide-react';
+import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays, Printer } from 'lucide-react';
 import WeeklyThawScheduleGrid from '@/components/preparaciones/WeeklyThawScheduleGrid';
 import CleaningSheet from '@/components/preparaciones/CleaningSheet';
 import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
@@ -93,7 +93,7 @@ export default function PrepSchedulePage() {
     const [completeCandidate, setCompleteCandidate] = useState<PrepTask | null>(null);
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
-    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean }[]>([]);
+    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
 
     const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
@@ -369,7 +369,7 @@ export default function PrepSchedulePage() {
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
-            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: `${Number(actual.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim() }]);
+            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: `${Number(actual.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim(), afterCompletion: true }]);
         } else {
             alert(t('PrepSchedule.err_update_task'));
         }
@@ -580,10 +580,25 @@ export default function PrepSchedulePage() {
                                             {isProcessing ? (
                                                 <div className="spinner" style={{ width: '20px', height: '20px', margin: '0 auto', borderTopColor: 'var(--accent-primary)' }} />
                                             ) : isDone ? (
-                                                <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                                                    <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
-                                                    <span className="show-on-tablet"><X size={16} /></span>
-                                                </button>
+                                                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', justifyContent: 'center' }}>
+                                                    {/* Etiqueta: print (or reprint) the label of a task already completed today. */}
+                                                    <button
+                                                        aria-label={t('PrepSchedule.label_btn')}
+                                                        title={t('PrepSchedule.label_btn')}
+                                                        onClick={() => setLabelQueue(q => [...q, {
+                                                            ingredientId: task.ingredientId, name: task.ingredientName,
+                                                            cookNames: task.completionCookNames && task.completionCookNames.length > 0 ? task.completionCookNames.join(', ') : (task.completedBy || ''),
+                                                            quantity: task.actualAmount ? `${Number(task.actualAmount.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim() : undefined,
+                                                        }])}
+                                                        style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', minWidth: '40px', minHeight: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.3rem 0.6rem', fontSize: '0.85rem' }}>
+                                                        <Printer size={16} />
+                                                        <span className="hide-on-tablet">{t('PrepSchedule.label_btn')}</span>
+                                                    </button>
+                                                    <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                        <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
+                                                        <span className="show-on-tablet"><X size={16} /></span>
+                                                    </button>
+                                                </div>
                                             ) : (
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                                                     <button onClick={() => {
@@ -884,7 +899,7 @@ export default function PrepSchedulePage() {
                     ingredientId: ing.id, name: ing.nameEs || ing.name,
                     cookNames: prepUsers.find(u => u.id === userId)?.name || '',
                     quantity: `${Number(parseFloat(qtyStr).toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
-                    fridgeOnly: true,
+                    fridgeOnly: true, afterCompletion: true,
                 }]);
             } else {
                 alert(t('PrepSchedule.err_complete_task'));
@@ -1005,6 +1020,19 @@ export default function PrepSchedulePage() {
                                                     {t('PrepSchedule.defrost_completed_by', { qty: totalQty, metric: displayMetric(ing.metric), by: preparers })}
                                                 </td>
                                                 <td style={{ padding: '1rem', textAlign: 'center' }}>
+                                                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
+                                                    <button
+                                                        aria-label={t('PrepSchedule.label_btn')}
+                                                        title={t('PrepSchedule.label_btn')}
+                                                        onClick={() => setLabelQueue(q => [...q, {
+                                                            ingredientId: ing.id, name: ing.nameEs || ing.name, cookNames: preparers,
+                                                            quantity: `${Number(totalQty.toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
+                                                            fridgeOnly: true,
+                                                        }])}
+                                                        className="btn-secondary"
+                                                        style={{ padding: '0.4rem 0.7rem', display: 'flex', alignItems: 'center' }}>
+                                                        <Printer size={16} />
+                                                    </button>
                                                     <button
                                                         disabled={completing === ing.id}
                                                         onClick={() => handleUndoDefrost(ing, completedLogsToday)}
@@ -1012,6 +1040,7 @@ export default function PrepSchedulePage() {
                                                         style={{ padding: '0.4rem 0.8rem', color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)' }}>
                                                         {completing === ing.id ? t('PrepSchedule.reverting') : t('PrepSchedule.undo_btn')}
                                                     </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -1856,6 +1885,7 @@ export default function PrepSchedulePage() {
                     initialQuantity={labelQueue[0].quantity}
                     fridgeOnly={labelQueue[0].fridgeOnly}
                     remaining={labelQueue.length - 1}
+                    afterCompletion={labelQueue[0].afterCompletion}
                     locale={locale === 'es' ? 'es' : 'en'}
                     onClose={() => setLabelQueue(q => q.slice(1))}
                 />
@@ -1872,6 +1902,7 @@ export default function PrepSchedulePage() {
                         setLabelQueue(q => [...q, ...produced.map(pr => ({
                             ingredientId: pr.ingredientId, name: pr.name, cookNames,
                             quantity: `${pr.qty} ${locale === 'es' ? 'porciones' : 'portions'}`,
+                            afterCompletion: true,
                         }))]);
                     }}
                 />

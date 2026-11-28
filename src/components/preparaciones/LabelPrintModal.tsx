@@ -78,11 +78,13 @@ interface Props {
     fridgeOnly?: boolean;
     /** Labels still waiting after this one (several products finished at once). */
     remaining?: number;
+    /** Opened right after a task was completed: the label is optional, so the way out reads "Sin etiqueta". */
+    afterCompletion?: boolean;
     locale: 'es' | 'en';
     onClose: () => void;
 }
 
-export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, remaining = 0, locale, onClose }: Props) {
+export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, remaining = 0, afterCompletion, locale, onClose }: Props) {
     const t = useTranslations('Labels');
     const [product, setProduct] = useState<LabelProduct | null>(null);
     const [storage, setStorage] = useState<LabelStorage | null>(fridgeOnly ? 'FRIDGE' : null);
@@ -266,7 +268,7 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                 )}
 
                 <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-                    <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{t('close')}</button>
+                    <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{afterCompletion ? t('skip') : t('close')}</button>
                     <button type="button" onClick={handlePrint} className="btn-primary" disabled={!storage}
                         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: storage ? 1 : 0.5 }}>
                         <Printer size={18} /> {t('print')}
