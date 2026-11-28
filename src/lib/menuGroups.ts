@@ -1,14 +1,15 @@
 /**
  * Top-level navigation of the public menu.
  *
- * The guest sees five tabs (Drinks, Starters, Main Courses, Sides, Desserts).
+ * The guest sees six tabs (Drinks, Starters, Main Courses, Sides, Desserts,
+ * Kids Menu).
  * Each tab is a GROUP of MenuCategory rows; the categories of a group are
  * printed one after another on the same page, and the sub-navigation under the
  * tabs scrolls to each of them.
  *
  * A category belongs to a group by id, and the order of `categoryIds` is the
  * order on the page (MenuCategory.sortOrder is not used inside a group). A
- * category that is listed nowhere becomes its own tab after these five, so a
+ * category that is listed nowhere becomes its own tab after these six, so a
  * section created in the admin is never silently hidden — add its id here to
  * file it under a group.
  */
@@ -43,7 +44,6 @@ export const MENU_GROUPS: { key: string; en: string; es: string; categoryIds: st
             'cmu55nnfx0003z8aba5gtv45y', // Fusionista Specials
             'cmu55nnvq0004z8abgs6bnen6', // Peruvian Classics
             'cmu55nmby0000z8ab1lx47qhf', // Prix Fixe
-            'cmr3x22l40006sh82h94wp55b', // Kids Menu
         ],
     },
     {
@@ -57,6 +57,12 @@ export const MENU_GROUPS: { key: string; en: string; es: string; categoryIds: st
         en: 'Desserts',
         es: 'Postres',
         categoryIds: ['cmr3x229n0003sh820f09vb0i'],
+    },
+    {
+        key: 'kids',
+        en: 'Kids Menu',
+        es: 'Menú Infantil',
+        categoryIds: ['cmr3x22l40006sh82h94wp55b'],
     },
 ];
 
