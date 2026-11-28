@@ -7,8 +7,7 @@ import { Refrigerator, Snowflake, Printer, Minus, Plus } from 'lucide-react';
 import { getLabelProduct, type LabelProduct } from '@/app/actions/labels';
 import { getPrepUsers } from '@/app/actions/users';
 import { expiryDate, formatLabelDate, formatLabelTime, shelfLifeDays, splitLabelName, type LabelStorage } from '@/lib/labels';
-import { buildLabelPdf, buildSmoothPrintUrl, isAppleTouchDevice, type LabelPdfData } from '@/lib/labelPdf';
-import { useAdmin } from '@/components/AdminContext';
+import { buildLabelPdf, isAppleTouchDevice } from '@/lib/labelPdf';
 
 // Etiqueta para el envase: asks where the product is being stored (nevera or
 // congelador), works out the expiration date from the product's shelf life,
@@ -86,7 +85,6 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
     const [made] = useState(() => new Date());
     const [mounted, setMounted] = useState(false);
     const [appleTouch, setAppleTouch] = useState(false);
-    const { isAdmin } = useAdmin();
     const [cooks, setCooks] = useState<{ id: string; name: string }[]>([]);
     const [pickedCooks, setPickedCooks] = useState<string[]>([]);
     const askCooks = cookNames === undefined;
@@ -120,34 +118,19 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
     // wide margins and stamps the URL and date on the paper. So the label goes
     // out as an exact-size PDF through the share sheet (Imprimir is in it).
     // Everything up to navigator.share is synchronous: the tap must still count.
-    const pdfData = (): LabelPdfData | null => (!storage || !expires ? null : {
-        main, sub, quantity,
-        madeLabel: t('made'),
-        madeValue: `${formatLabelDate(made, locale)} · ${formatLabelTime(made, locale)}`,
-        expiresLabel: t('expires'),
-        expiresValue: formatLabelDate(expires, locale),
-        storage: storage === 'FREEZER' ? t('freezer') : t('fridge'),
-        cooks: cooksText || '',
-    });
-
-    // Trial (admin only for now): hand the label to Brother's Smooth Print app,
-    // which prints it directly with no share sheet or print dialog.
-    const handleDirectPrint = () => {
-        const data = pdfData();
-        if (!data) return;
-        try {
-            window.location.href = buildSmoothPrintUrl(data, copies);
-        } catch (err) {
-            console.error('smooth print link failed', err);
-        }
-    };
-
     const handlePrint = () => {
-        const data = pdfData();
-        if (!data) return;
+        if (!storage || !expires) return;
         if (appleTouch && typeof navigator.share === 'function') {
             try {
-                const bytes = buildLabelPdf(data, copies, '29x90'); // the kitchen uses one label only: pre-cut 29 x 90 mm (DK-1201)
+                const bytes = buildLabelPdf({
+                    main, sub, quantity,
+                    madeLabel: t('made'),
+                    madeValue: `${formatLabelDate(made, locale)} · ${formatLabelTime(made, locale)}`,
+                    expiresLabel: t('expires'),
+                    expiresValue: formatLabelDate(expires, locale),
+                    storage: storage === 'FREEZER' ? t('freezer') : t('fridge'),
+                    cooks: cooksText || '',
+                }, copies, '29x90'); // the kitchen uses one label only: pre-cut 29 x 90 mm (DK-1201)
                 const file = new File([bytes as BlobPart], 'etiqueta.pdf', { type: 'application/pdf' });
                 if (!navigator.canShare || navigator.canShare({ files: [file] })) {
                     navigator.share({ files: [file] }).catch(err => {
@@ -275,12 +258,6 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
 
                 <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
                     <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{t('close')}</button>
-                    {appleTouch && isAdmin && (
-                        <button type="button" onClick={handleDirectPrint} className="btn-secondary" disabled={!storage}
-                            style={{ minHeight: '44px', padding: '0.75rem 1.25rem', opacity: storage ? 1 : 0.5 }}>
-                            {t('direct_test')}
-                        </button>
-                    )}
                     <button type="button" onClick={handlePrint} className="btn-primary" disabled={!storage}
                         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: storage ? 1 : 0.5 }}>
                         <Printer size={18} /> {t('print')}
