@@ -203,6 +203,7 @@ export default function Sidebar({ locale, isOpen, onClose }: { locale: string, i
 
     const filteredNavItems = navItems
         .filter(item => item.station === activeStation)
+        .filter(item => item.key !== 'etiquetas' || isAdmin) // cooks print from completed tasks, not from this screen
         // The kitchen reads the dashboard as their shift summary, not as a
         // management overview, and it is named for them.
         .map(item => activeStation === 'Cocina' && item.href === `/${locale}/dashboard`

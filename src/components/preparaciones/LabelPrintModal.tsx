@@ -72,16 +72,24 @@ interface Props {
     fallbackName: string;
     /** Who made it, when the caller already knows (prep completion). Left out, the modal asks. */
     cookNames?: string;
+    /** What was just made (e.g. "15 unidades"); the cook can change or clear it. */
+    initialQuantity?: string;
+    /** Thawed product: it goes to the fridge and must not be refrozen, so there is nothing to ask. */
+    fridgeOnly?: boolean;
+    /** Labels still waiting after this one (several products finished at once). */
+    remaining?: number;
+    /** Opened right after a task was completed: the label is optional, so the way out reads "Sin etiqueta". */
+    afterCompletion?: boolean;
     locale: 'es' | 'en';
     onClose: () => void;
 }
 
-export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, locale, onClose }: Props) {
+export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, remaining = 0, afterCompletion, locale, onClose }: Props) {
     const t = useTranslations('Labels');
     const [product, setProduct] = useState<LabelProduct | null>(null);
-    const [storage, setStorage] = useState<LabelStorage | null>(null);
+    const [storage, setStorage] = useState<LabelStorage | null>(fridgeOnly ? 'FRIDGE' : null);
     const [copies, setCopies] = useState(1);
-    const [quantity, setQuantity] = useState(''); // optional, e.g. "15 croquetas"; blank prints nothing
+    const [quantity, setQuantity] = useState((initialQuantity ?? '').slice(0, 18)); // optional, e.g. "15 croquetas"; blank prints nothing
     const [made] = useState(() => new Date());
     const [mounted, setMounted] = useState(false);
     const [appleTouch, setAppleTouch] = useState(false);
@@ -197,12 +205,15 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
             <style>{PRINT_CSS}</style>
             <div style={{ background: 'var(--bg-primary)', padding: '1.5rem', borderRadius: '12px', width: '440px', maxWidth: '100%', maxHeight: '100%', overflowY: 'auto', border: '1px solid var(--border)' }}>
                 <h3 style={{ margin: '0 0 0.25rem 0' }}>{t('title')}</h3>
-                <p style={{ color: 'var(--text-secondary)', margin: '0 0 1.25rem 0' }}>{fullName}</p>
+                <p style={{ color: 'var(--text-secondary)', margin: '0 0 1.25rem 0' }}>
+                    {fullName}
+                    {remaining > 0 && <span style={{ marginLeft: '0.5rem', fontSize: '0.85rem' }}>· {t('more_labels', { count: remaining })}</span>}
+                </p>
 
                 <div style={{ fontWeight: 600, marginBottom: '0.6rem' }}>{t('where')}</div>
                 <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem' }}>
                     {storageButton('FRIDGE', Refrigerator, t('fridge'), fridgeDays)}
-                    {storageButton('FREEZER', Snowflake, t('freezer'), freezerDays)}
+                    {!fridgeOnly && storageButton('FREEZER', Snowflake, t('freezer'), freezerDays)}
                 </div>
 
                 {askCooks && cooks.length > 0 && (
@@ -257,7 +268,7 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                 )}
 
                 <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-                    <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{t('close')}</button>
+                    <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{afterCompletion ? t('skip') : t('close')}</button>
                     <button type="button" onClick={handlePrint} className="btn-primary" disabled={!storage}
                         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: storage ? 1 : 0.5 }}>
                         <Printer size={18} /> {t('print')}

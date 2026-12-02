@@ -492,7 +492,8 @@ export async function createManualPrepAssignment(
     ingredientId: string,
     targetDate: Date,
     isUrgent: boolean,
-    amount: number
+    amount: number,
+    preferredUserId?: string
 ) {
     try {
         const businessDate = getBusinessDate(targetDate);
@@ -514,7 +515,10 @@ export async function createManualPrepAssignment(
             });
         }
 
-        let defaultUser = await prisma.user.findFirst({ where: { role: 'KITCHEN', isActive: true } });
+        let defaultUser = preferredUserId
+            ? await prisma.user.findFirst({ where: { id: preferredUserId, isActive: true } })
+            : null;
+        if (!defaultUser) defaultUser = await prisma.user.findFirst({ where: { role: 'KITCHEN', isActive: true } });
         if (!defaultUser) defaultUser = await prisma.user.findFirst();
 
         if (!defaultUser) {

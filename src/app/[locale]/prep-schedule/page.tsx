@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations, useLocale } from 'next-intl';
-import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays } from 'lucide-react';
+import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays, Printer } from 'lucide-react';
 import WeeklyThawScheduleGrid from '@/components/preparaciones/WeeklyThawScheduleGrid';
 import CleaningSheet from '@/components/preparaciones/CleaningSheet';
 import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
@@ -92,7 +92,8 @@ export default function PrepSchedulePage() {
     // Complete Modal State
     const [completeCandidate, setCompleteCandidate] = useState<PrepTask | null>(null);
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
-    const [labelCandidate, setLabelCandidate] = useState<{ ingredientId: string; name: string; cookNames: string } | null>(null); // Etiqueta offered right after a task is completed
+    // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
+    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
 
     const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
@@ -142,6 +143,26 @@ export default function PrepSchedulePage() {
         setManualAmount('');
         setManualUrgent(false);
         setIsLoading(false);
+    };
+
+    // Quick add on the Hoy list: a cook did something that was not planned.
+    // It joins today's list and is completed like any other task.
+    const [quickAddOpen, setQuickAddOpen] = useState(false);
+    const [quickAddQuery, setQuickAddQuery] = useState('');
+    const [quickAdding, setQuickAdding] = useState(false);
+
+    const handleQuickAddTask = async (ingredientId: string) => {
+        if (quickAdding) return;
+        setQuickAdding(true);
+        const res = await createManualPrepAssignment(ingredientId, new Date(), false, 0, cookFilter || undefined);
+        if (res.success) {
+            setMorningTasks(await getDailyPrepTasks(new Date()));
+            setQuickAddOpen(false);
+            setQuickAddQuery('');
+        } else {
+            alert(t('PrepSchedule.quick_add_failed'));
+        }
+        setQuickAdding(false);
     };
 
     const [showRecurringForm, setShowRecurringForm] = useState(false);
@@ -368,7 +389,7 @@ export default function PrepSchedulePage() {
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
-            setLabelCandidate({ ingredientId: task.ingredientId, name: task.ingredientName, cookNames });
+            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: `${Number(actual.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim(), afterCompletion: true }]);
         } else {
             alert(t('PrepSchedule.err_update_task'));
         }
@@ -579,10 +600,25 @@ export default function PrepSchedulePage() {
                                             {isProcessing ? (
                                                 <div className="spinner" style={{ width: '20px', height: '20px', margin: '0 auto', borderTopColor: 'var(--accent-primary)' }} />
                                             ) : isDone ? (
-                                                <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                                                    <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
-                                                    <span className="show-on-tablet"><X size={16} /></span>
-                                                </button>
+                                                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', justifyContent: 'center' }}>
+                                                    {/* Etiqueta: print (or reprint) the label of a task already completed today. */}
+                                                    <button
+                                                        aria-label={t('PrepSchedule.label_btn')}
+                                                        title={t('PrepSchedule.label_btn')}
+                                                        onClick={() => setLabelQueue(q => [...q, {
+                                                            ingredientId: task.ingredientId, name: task.ingredientName,
+                                                            cookNames: task.completionCookNames && task.completionCookNames.length > 0 ? task.completionCookNames.join(', ') : (task.completedBy || ''),
+                                                            quantity: task.actualAmount ? `${Number(task.actualAmount.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim() : undefined,
+                                                        }])}
+                                                        style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', minWidth: '40px', minHeight: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.3rem 0.6rem', fontSize: '0.85rem' }}>
+                                                        <Printer size={16} />
+                                                        <span className="hide-on-tablet">{t('PrepSchedule.label_btn')}</span>
+                                                    </button>
+                                                    <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                        <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
+                                                        <span className="show-on-tablet"><X size={16} /></span>
+                                                    </button>
+                                                </div>
                                             ) : (
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                                                     <button onClick={() => {
@@ -675,6 +711,61 @@ export default function PrepSchedulePage() {
                             {prepUsers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                     </div>
+                    {dayView === 'hoy' && (() => {
+                        const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                        const q = fold(quickAddQuery.trim());
+                        const onList = new Set(morningTasks.map(mt => mt.ingredientId));
+                        const options = prepItems
+                            .filter(item => !fold(item.category?.name || '').includes('descongelar'))
+                            .filter(item => !q || fold(`${item.nameEs || ''} ${item.name}`).includes(q))
+                            .slice(0, 40);
+                        return (
+                            <div style={{ position: 'relative' }}>
+                                {!quickAddOpen ? (
+                                    <button
+                                        onClick={() => setQuickAddOpen(true)}
+                                        className="btn-secondary"
+                                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', borderRadius: '8px', fontSize: '0.95rem', whiteSpace: 'nowrap' }}>
+                                        <Plus size={16} /> {t('PrepSchedule.quick_add_btn')}
+                                    </button>
+                                ) : (
+                                    <>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                            <input
+                                                autoFocus
+                                                value={quickAddQuery}
+                                                onChange={(e) => setQuickAddQuery(e.target.value)}
+                                                placeholder={t('PrepSchedule.quick_add_placeholder')}
+                                                style={{ width: '260px', maxWidth: '70vw', padding: '0.5rem 0.8rem', borderRadius: '8px', background: 'var(--bg-secondary)', color: 'var(--text-primary)', border: '1px solid var(--accent-primary)', fontSize: '0.95rem' }} />
+                                            <button
+                                                onClick={() => { setQuickAddOpen(false); setQuickAddQuery(''); }}
+                                                aria-label={t('PrepSchedule.cancel')}
+                                                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.4rem', display: 'flex' }}>
+                                                <X size={18} />
+                                            </button>
+                                        </div>
+                                        <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 30, width: '320px', maxWidth: '85vw', maxHeight: '320px', overflowY: 'auto', background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '10px', boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>
+                                            {options.length === 0 ? (
+                                                <div style={{ padding: '0.8rem 1rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{t('PrepSchedule.quick_add_empty')}</div>
+                                            ) : options.map(item => {
+                                                const already = onList.has(item.id);
+                                                return (
+                                                    <button
+                                                        key={item.id}
+                                                        disabled={already || quickAdding}
+                                                        onClick={() => handleQuickAddTask(item.id)}
+                                                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.7rem 1rem', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border)', color: already ? 'var(--text-secondary)' : 'var(--text-primary)', cursor: already ? 'default' : 'pointer', fontSize: '0.95rem' }}>
+                                                        <span>{item.nameEs || item.name}</span>
+                                                        {already && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{t('PrepSchedule.quick_add_already')}</span>}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {isLoading ? (
@@ -878,6 +969,13 @@ export default function PrepSchedulePage() {
                 const logs = await getCompletedPrepLogs();
                 setCompletedLogs(logs);
                 setDefrostQuantities(prev => ({ ...prev, [ing.id]: '' }));
+                // Thawed product: label it for the fridge (never back to the freezer).
+                setLabelQueue(q => [...q, {
+                    ingredientId: ing.id, name: ing.nameEs || ing.name,
+                    cookNames: prepUsers.find(u => u.id === userId)?.name || '',
+                    quantity: `${Number(parseFloat(qtyStr).toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
+                    fridgeOnly: true, afterCompletion: true,
+                }]);
             } else {
                 alert(t('PrepSchedule.err_complete_task'));
             }
@@ -997,6 +1095,19 @@ export default function PrepSchedulePage() {
                                                     {t('PrepSchedule.defrost_completed_by', { qty: totalQty, metric: displayMetric(ing.metric), by: preparers })}
                                                 </td>
                                                 <td style={{ padding: '1rem', textAlign: 'center' }}>
+                                                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
+                                                    <button
+                                                        aria-label={t('PrepSchedule.label_btn')}
+                                                        title={t('PrepSchedule.label_btn')}
+                                                        onClick={() => setLabelQueue(q => [...q, {
+                                                            ingredientId: ing.id, name: ing.nameEs || ing.name, cookNames: preparers,
+                                                            quantity: `${Number(totalQty.toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
+                                                            fridgeOnly: true,
+                                                        }])}
+                                                        className="btn-secondary"
+                                                        style={{ padding: '0.4rem 0.7rem', display: 'flex', alignItems: 'center' }}>
+                                                        <Printer size={16} />
+                                                    </button>
                                                     <button
                                                         disabled={completing === ing.id}
                                                         onClick={() => handleUndoDefrost(ing, completedLogsToday)}
@@ -1004,6 +1115,7 @@ export default function PrepSchedulePage() {
                                                         style={{ padding: '0.4rem 0.8rem', color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)' }}>
                                                         {completing === ing.id ? t('PrepSchedule.reverting') : t('PrepSchedule.undo_btn')}
                                                     </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -1839,13 +1951,18 @@ export default function PrepSchedulePage() {
                 </div>
             )}
 
-            {labelCandidate && (
+            {labelQueue.length > 0 && (
                 <LabelPrintModal
-                    ingredientId={labelCandidate.ingredientId}
-                    fallbackName={labelCandidate.name}
-                    cookNames={labelCandidate.cookNames}
+                    key={`${labelQueue[0].ingredientId}-${labelQueue.length}`}
+                    ingredientId={labelQueue[0].ingredientId}
+                    fallbackName={labelQueue[0].name}
+                    cookNames={labelQueue[0].cookNames}
+                    initialQuantity={labelQueue[0].quantity}
+                    fridgeOnly={labelQueue[0].fridgeOnly}
+                    remaining={labelQueue.length - 1}
+                    afterCompletion={labelQueue[0].afterCompletion}
                     locale={locale === 'es' ? 'es' : 'en'}
-                    onClose={() => setLabelCandidate(null)}
+                    onClose={() => setLabelQueue(q => q.slice(1))}
                 />
             )}
 
@@ -1854,7 +1971,15 @@ export default function PrepSchedulePage() {
                     rawId={cleaningRawId}
                     locale={locale === 'es' ? 'es' : 'en'}
                     onClose={() => setCleaningRawId(null)}
-                    onDone={() => { setCleaningRawId(null); loadDataForTab('morning'); }}
+                    onDone={(produced, cookNames) => {
+                        setCleaningRawId(null);
+                        loadDataForTab('morning');
+                        setLabelQueue(q => [...q, ...produced.map(pr => ({
+                            ingredientId: pr.ingredientId, name: pr.name, cookNames,
+                            quantity: `${pr.qty} ${locale === 'es' ? 'porciones' : 'portions'}`,
+                            afterCompletion: true,
+                        }))]);
+                    }}
                 />
             )}
 
