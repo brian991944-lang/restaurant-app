@@ -1915,6 +1915,8 @@ model GiftCardClaim {
   confirmedAt     DateTime?
   confirmedByName String?
   expiresAt       DateTime                // the link's own validity, not the card's
+  openedAt        DateTime?               // first time the customer opened the link
+  openCount       Int       @default(0)
   claimedAt       DateTime?
   giftCardId      String?   @unique
   giftCard        GiftCard? @relation(fields: [giftCardId], references: [id])

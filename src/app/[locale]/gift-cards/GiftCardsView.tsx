@@ -10,10 +10,11 @@ import SignaturePad, { type SignatureValue } from '@/components/ui/SignaturePad'
 import { GIFT_CARD_DESIGNS, DEFAULT_DESIGN, designThumbUrl, isGiftCardDesign, type GiftCardDesign } from '@/lib/giftCard/designs';
 import GiftCardPreview from '@/components/GiftCardPreview';
 import {
-    issueGiftCard, resendGiftCard, redeemGiftCard, voidGiftCard, confirmGiftCard, listGiftCards, getGiftCardPdf,
+    issueGiftCard, resendGiftCard, redeemGiftCard, voidGiftCard, confirmGiftCard, listGiftCards, listClaimLinks, getGiftCardPdf,
     type GiftCardRow, type GiftCardErrorKey, type ClaimRow,
 } from '@/app/actions/giftCards';
-import ClaimLinks from './ClaimLinks';
+import { CreateLinkForm, LinksList, statusOf } from './ClaimLinks';
+import { UserRoundPen, Smartphone } from 'lucide-react';
 
 type Staff = { id: string; name: string };
 
@@ -21,7 +22,7 @@ type Staff = { id: string; name: string };
 const label: CSSProperties = { fontSize: '0.95rem', color: 'var(--text-secondary)', fontWeight: 500, marginBottom: '0.3rem', display: 'block' };
 const field: CSSProperties = { display: 'flex', flexDirection: 'column' };
 const btnGhost: CSSProperties = {
-    display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 0.9rem', borderRadius: '8px',
+    display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.7rem 1rem', minHeight: '46px', borderRadius: '10px',
     border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
 };
 const btnDanger: CSSProperties = { ...btnGhost, color: 'var(--danger)', borderColor: 'var(--danger)' };
@@ -67,11 +68,17 @@ function downloadBytes(bytes: number[], filename: string) {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+type Mode = 'staff' | 'customer';
+type ListTab = 'cards' | 'links';
+
 export default function GiftCardsView({ staff, initialCards, initialClaims }: { staff: Staff[]; initialCards: GiftCardRow[]; initialClaims: ClaimRow[] }) {
     const t = useTranslations('GiftCards');
     const locale = useLocale();
     const { isAdmin } = useAdmin();
+    const [mode, setMode] = useState<Mode>('staff');
+    const [tab, setTab] = useState<ListTab>('cards');
     const [cards, setCards] = useState<GiftCardRow[]>(initialCards);
+    const [claims, setClaims] = useState<ClaimRow[]>(initialClaims);
     const [query, setQuery] = useState('');
     const [pending, startTransition] = useTransition();
     const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -79,15 +86,70 @@ export default function GiftCardsView({ staff, initialCards, initialClaims }: { 
     const dateFmt = new Intl.DateTimeFormat(locale === 'es' ? 'es-US' : 'en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
     const fmtDate = (iso: string) => dateFmt.format(new Date(iso));
 
-    const refresh = (q = query) => startTransition(async () => { setCards(await listGiftCards(q)); });
+    const refresh = (q = query) => startTransition(async () => {
+        const [c, l] = await Promise.all([listGiftCards(q), listClaimLinks()]);
+        setCards(c); setClaims(l);
+    });
 
     const errText = (key: GiftCardErrorKey, fallback: string) => (t.has(key) ? t(key) : fallback);
 
+    const unconfirmedCards = cards.filter(c => !c.confirmedAt && c.status !== 'ANULADA').length;
+    const openLinks = claims.filter(c => { const st = statusOf(c); return st === 'ready' || st === 'pending'; }).length;
+    const pendingLinks = claims.filter(c => statusOf(c) === 'pending').length;
+
+    const modeBtn = (m: Mode, Icon: typeof UserRoundPen, title: string, sub: string) => {
+        const on = mode === m;
+        return (
+            <button
+                type="button"
+                onClick={() => setMode(m)}
+                aria-pressed={on}
+                style={{
+                    flex: 1, minWidth: '240px', minHeight: '76px', display: 'flex', alignItems: 'center', gap: '0.9rem', textAlign: 'left',
+                    padding: '0.9rem 1.1rem', borderRadius: '14px', cursor: 'pointer',
+                    border: on ? '2px solid var(--accent-primary)' : '2px solid var(--border)',
+                    background: on ? 'rgba(59,130,246,0.10)' : 'var(--bg-primary)',
+                    color: 'var(--text-primary)',
+                }}
+            >
+                <Icon size={28} color={on ? 'var(--accent-primary)' : 'var(--text-secondary)'} />
+                <span>
+                    <span style={{ display: 'block', fontSize: '1.1rem', fontWeight: 700 }}>{title}</span>
+                    <span style={{ display: 'block', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{sub}</span>
+                </span>
+            </button>
+        );
+    };
+
+    const tabBtn = (k: ListTab, labelText: string, badge?: React.ReactNode) => {
+        const on = tab === k;
+        return (
+            <button type="button" onClick={() => setTab(k)} aria-pressed={on} style={{
+                display: 'inline-flex', alignItems: 'center', gap: '0.5rem', minHeight: '46px', padding: '0.6rem 1.1rem', borderRadius: '10px', cursor: 'pointer',
+                border: 'none', fontSize: '1.05rem', fontWeight: 700,
+                background: on ? 'var(--accent-primary)' : 'var(--bg-secondary)', color: on ? '#fff' : 'var(--text-primary)',
+            }}>
+                {labelText}{badge}
+            </button>
+        );
+    };
+
     return (
         <>
-            <IssueForm staff={staff} onIssued={(msg, tone) => { setNotice({ tone, text: msg }); refresh(''); setQuery(''); }} errText={errText} />
+            {/* Tablet-first sizing for everything on this page: inputs and buttons you can hit with a thumb. */}
+            <style>{`.gc-page .input-field { min-height: 50px; font-size: 1.05rem; } .gc-page textarea.input-field { min-height: 70px; } .gc-page select.input-field { min-height: 50px; }`}</style>
+            <div className="glass-panel gc-page" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div style={{ display: 'flex', gap: '0.8rem', flexWrap: 'wrap' }}>
+                    {modeBtn('staff', UserRoundPen, t('mode_staff'), t('mode_staff_sub'))}
+                    {modeBtn('customer', Smartphone, t('mode_customer'), t('mode_customer_sub'))}
+                </div>
 
-            <ClaimLinks staff={staff} initialClaims={initialClaims} />
+                {mode === 'staff' ? (
+                    <IssueForm staff={staff} onIssued={(msg, tone) => { setNotice({ tone, text: msg }); refresh(''); setQuery(''); setTab('cards'); }} errText={errText} />
+                ) : (
+                    <CreateLinkForm staff={staff} errText={errText} onCreated={() => { refresh(); setTab('links'); }} />
+                )}
+            </div>
 
             {notice && (
                 <div role="status" style={{ padding: '0.9rem 1.2rem', borderRadius: '10px', background: TONES[notice.tone === 'ok' ? 'ok' : 'bad'].bg, color: TONES[notice.tone === 'ok' ? 'ok' : 'bad'].fg, fontWeight: 600 }}>
@@ -95,45 +157,49 @@ export default function GiftCardsView({ staff, initialCards, initialClaims }: { 
                 </div>
             )}
 
-            <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div className="glass-panel gc-page" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <h2 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-primary)' }}>{t('issued_title')}</h2>
-                    {cards.some(c => !c.confirmedAt && c.status !== 'ANULADA') && (
-                        <Chip tone="warn">{t('unconfirmed_count', { count: cards.filter(c => !c.confirmedAt && c.status !== 'ANULADA').length })}</Chip>
-                    )}
+                    {tabBtn('cards', t('tab_cards'), unconfirmedCards > 0 ? <Chip tone="warn">{t('unconfirmed_count', { count: unconfirmedCards })}</Chip> : null)}
+                    {tabBtn('links', t('tab_links'), openLinks > 0 ? <Chip tone={pendingLinks > 0 ? 'warn' : 'muted'}>{pendingLinks > 0 ? t('unconfirmed_count', { count: pendingLinks }) : t('links_open_count', { count: openLinks })}</Chip> : null)}
                     <span style={{ flex: 1 }} />
-                    <div style={{ position: 'relative', minWidth: '260px' }}>
-                        <Search size={18} style={{ position: 'absolute', left: '0.8rem', top: '50%', marginTop: '-9px', color: 'var(--text-secondary)' }} />
-                        <input
-                            className="input-field"
-                            style={{ paddingLeft: '2.4rem' }}
-                            placeholder={t('search_placeholder')}
-                            value={query}
-                            onChange={e => { setQuery(e.target.value); refresh(e.target.value); }}
-                        />
-                    </div>
+                    {tab === 'cards' && (
+                        <div style={{ position: 'relative', minWidth: '240px', flex: '1 1 240px', maxWidth: '360px' }}>
+                            <Search size={18} style={{ position: 'absolute', left: '0.8rem', top: '50%', marginTop: '-9px', color: 'var(--text-secondary)' }} />
+                            <input
+                                className="input-field"
+                                style={{ paddingLeft: '2.4rem', minHeight: '46px' }}
+                                placeholder={t('search_placeholder')}
+                                value={query}
+                                onChange={e => { setQuery(e.target.value); refresh(e.target.value); }}
+                            />
+                        </div>
+                    )}
                     <button type="button" style={btnGhost} onClick={() => refresh()} disabled={pending}>
                         <RefreshCw size={16} /> {t('refresh')}
                     </button>
                 </div>
 
-                {cards.length === 0 ? (
-                    <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('empty')}</p>
+                {tab === 'cards' ? (
+                    cards.length === 0 ? (
+                        <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('empty')}</p>
+                    ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            {cards.map(c => (
+                                <CardRow
+                                    key={c.id}
+                                    card={c}
+                                    isAdmin={isAdmin}
+                                    staff={staff}
+                                    fmtDate={fmtDate}
+                                    errText={errText}
+                                    onChanged={() => refresh()}
+                                    onNotice={(text, tone) => setNotice({ tone, text })}
+                                />
+                            ))}
+                        </div>
+                    )
                 ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {cards.map(c => (
-                            <CardRow
-                                key={c.id}
-                                card={c}
-                                isAdmin={isAdmin}
-                                staff={staff}
-                                fmtDate={fmtDate}
-                                errText={errText}
-                                onChanged={() => refresh()}
-                                onNotice={(text, tone) => setNotice({ tone, text })}
-                            />
-                        ))}
-                    </div>
+                    <LinksList claims={claims} staff={staff} onChanged={() => refresh()} />
                 )}
             </div>
         </>
@@ -191,8 +257,7 @@ function IssueForm({ staff, onIssued, errText }: {
     };
 
     return (
-        <form className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }} onSubmit={submit}>
-            <h2 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-primary)' }}>{t('issue_title')}</h2>
+        <form style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border)' }} onSubmit={submit}>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
                 <div style={field}>
@@ -531,7 +596,7 @@ function CardPreview({ design, to, amount, from }: { design: GiftCardDesign; to:
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             <span style={label}>{t('preview')}</span>
-            <GiftCardPreview design={design} to={to} amount={cents > 0 ? formatMoney(cents) : ''} from={from} expires={previewExpiry()} code="FUS······" codePlaceholder />
+            <GiftCardPreview design={design} to={to} amount={cents > 0 ? formatMoney(cents) : ''} from={from} expires={previewExpiry()} code="FUS······" codePlaceholder maxWidth="620px" />
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{t('preview_hint')}</span>
         </div>
     );

@@ -1,19 +1,19 @@
 'use client';
 
-import { useState, useTransition, type CSSProperties, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { Link2, Copy, MessageSquare, Send, CheckCircle2, XCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Link2, Copy, MessageSquare, Send, CheckCircle2, XCircle, Eye, EyeOff } from 'lucide-react';
 import { formatMoney } from '@/lib/money';
 import SenderPicker, { type SenderPickerPerson } from '@/components/ui/SenderPicker';
 import SignaturePad, { type SignatureValue } from '@/components/ui/SignaturePad';
-import { createClaimLink, listClaimLinks, confirmClaimLink, cancelClaimLink, type ClaimRow, type GiftCardErrorKey } from '@/app/actions/giftCards';
+import { createClaimLink, confirmClaimLink, cancelClaimLink, type ClaimRow, type GiftCardErrorKey } from '@/app/actions/giftCards';
 
 type Staff = { id: string; name: string };
 
 const label: CSSProperties = { fontSize: '0.95rem', color: 'var(--text-secondary)', fontWeight: 500, marginBottom: '0.3rem', display: 'block' };
 const field: CSSProperties = { display: 'flex', flexDirection: 'column' };
 const btnGhost: CSSProperties = {
-    display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 0.9rem', borderRadius: '8px',
+    display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.7rem 1rem', minHeight: '46px', borderRadius: '10px',
     border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
 };
 const TONES = {
@@ -28,11 +28,9 @@ function Chip({ tone, children }: { tone: keyof typeof TONES; children: React.Re
     return <span style={{ display: 'inline-block', padding: '0.3rem 0.7rem', borderRadius: '999px', fontSize: '0.85rem', fontWeight: 700, whiteSpace: 'nowrap', background: c.bg, color: c.fg }}>{children}</span>;
 }
 
-/** The customer-facing URL for a link; built on the client so it carries the real host. */
 const claimUrl = (token: string) => `${typeof window !== 'undefined' ? window.location.origin : ''}/gc/${token}`;
 
-type LinkStatus = 'pending' | 'ready' | 'claimed' | 'cancelled' | 'expired';
-function statusOf(c: ClaimRow): LinkStatus {
+export function statusOf(c: ClaimRow): LinkStatus {
     if (c.cancelledAt) return 'cancelled';
     if (c.claimedAt) return 'claimed';
     if (new Date(c.expiresAt).getTime() < Date.now()) return 'expired';
@@ -40,49 +38,24 @@ function statusOf(c: ClaimRow): LinkStatus {
     return 'ready';
 }
 
+/** The customer-facing URL for a link; built on the client so it carries the real host. */
+export type LinkStatus = 'pending' | 'ready' | 'claimed' | 'cancelled' | 'expired';
+
 /**
- * "Enviar enlace": the server records the sale (amount, check #, signature)
- * and gets a one-time link to text the customer, who fills in the names,
- * picks the design and gets the card by email. Below, every link sent in
- * the last 60 days with its state, and the actions it still needs.
+ * "Que el cliente la complete": the server records the sale (amount, check #,
+ * signature) and gets a one-time link to text the customer, who fills in the
+ * names, picks the design and gets the card by email.
  */
-export default function ClaimLinks({ staff, initialClaims }: { staff: Staff[]; initialClaims: ClaimRow[] }) {
+export function LinksList({ claims, staff, onChanged }: { claims: ClaimRow[]; staff: Staff[]; onChanged: () => void }) {
     const t = useTranslations('GiftCards');
     const locale = useLocale();
-    const [claims, setClaims] = useState<ClaimRow[]>(initialClaims);
-    const [, startTransition] = useTransition();
-    const [open, setOpen] = useState(false);
-
     const dateFmt = new Intl.DateTimeFormat(locale === 'es' ? 'es-US' : 'en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
     const fmtDate = (iso: string) => dateFmt.format(new Date(iso));
-    const refresh = () => startTransition(async () => { setClaims(await listClaimLinks()); });
     const errText = (key: GiftCardErrorKey, fallback: string) => (t.has(key) ? t(key) : fallback);
-
-    const pendingCount = claims.filter(c => statusOf(c) === 'pending').length;
-
+    if (claims.length === 0) return <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('links_empty')}</p>;
     return (
-        <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', width: '100%', textAlign: 'left', cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}>
-                <Link2 size={22} color="var(--accent-secondary)" />
-                <div style={{ flex: 1 }}>
-                    <h2 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-primary)' }}>{t('link_title')}</h2>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>{t('link_subtitle')}</div>
-                </div>
-                {pendingCount > 0 && <Chip tone="warn">{t('unconfirmed_count', { count: pendingCount })}</Chip>}
-                {open ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-            </button>
-
-            {open && (
-                <>
-                    <CreateLinkForm staff={staff} errText={errText} onCreated={c => { setClaims(prev => [c, ...prev]); }} />
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-primary)' }}>{t('links_sent')}</h3>
-                        {claims.length === 0
-                            ? <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('links_empty')}</p>
-                            : claims.map(c => <LinkRow key={c.id} claim={c} staff={staff} fmtDate={fmtDate} errText={errText} onChanged={refresh} />)}
-                    </div>
-                </>
-            )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {claims.map(c => <LinkRow key={c.id} claim={c} staff={staff} fmtDate={fmtDate} errText={errText} onChanged={onChanged} />)}
         </div>
     );
 }
@@ -105,7 +78,7 @@ function ShareButtons({ token, amount }: { token: string; amount: string }) {
     );
 }
 
-function CreateLinkForm({ staff, errText, onCreated }: { staff: Staff[]; errText: (k: GiftCardErrorKey, f: string) => string; onCreated: (c: ClaimRow) => void }) {
+export function CreateLinkForm({ staff, errText, onCreated }: { staff: Staff[]; errText: (k: GiftCardErrorKey, f: string) => string; onCreated: (c: ClaimRow) => void }) {
     const t = useTranslations('GiftCards');
     const [amount, setAmount] = useState('');
     const [toastCheck, setToastCheck] = useState('');
@@ -183,11 +156,17 @@ function LinkRow({ claim, staff, fmtDate, errText, onChanged }: { claim: ClaimRo
     const [err, setErr] = useState<string | null>(null);
     const amount = formatMoney(claim.amountCents);
 
+    const opened = !!claim.openedAt;
     const chip = status === 'claimed' ? <Chip tone="ok">{t('lk_claimed')}</Chip>
-        : status === 'ready' ? <Chip tone="info">{t('lk_ready')}</Chip>
-        : status === 'pending' ? <Chip tone="warn">{t('lk_pending')}</Chip>
+        : status === 'ready' ? <Chip tone={opened ? 'info' : 'muted'}>{opened ? t('lk_opened') : t('lk_sent')}</Chip>
+        : status === 'pending' ? <Chip tone="warn">{opened ? t('lk_pending_opened') : t('lk_pending')}</Chip>
         : status === 'expired' ? <Chip tone="muted">{t('lk_expired')}</Chip>
         : <Chip tone="bad">{t('lk_cancelled')}</Chip>;
+    const openedMeta = status !== 'claimed' && status !== 'cancelled'
+        ? (opened
+            ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}><Eye size={15} /> {t('lk_opened_meta', { date: fmtDate(claim.openedAt!), count: claim.openCount })}</span>
+            : <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}><EyeOff size={15} /> {t('lk_not_opened')}</span>)
+        : null;
 
     const confirm = async () => {
         setBusy(true); setErr(null);
@@ -212,6 +191,7 @@ function LinkRow({ claim, staff, fmtDate, errText, onChanged }: { claim: ClaimRo
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>{amount}</span>
                 {chip}
+                {openedMeta}
                 <span style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
                     {t('lk_meta', { date: fmtDate(claim.createdAt), name: claim.issuedByName })}{claim.toastCheck ? ` · ${t('d_toast_check')} ${claim.toastCheck}` : ''}
                 </span>

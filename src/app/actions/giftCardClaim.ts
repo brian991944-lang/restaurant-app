@@ -37,6 +37,11 @@ export async function getClaimState(token: string): Promise<ClaimState> {
         };
     }
     if (c.expiresAt.getTime() < Date.now()) return { state: 'expired', amount };
+    // A live link being looked at: note it, so the staff list can show "opened".
+    await prisma.giftCardClaim.update({
+        where: { id: c.id },
+        data: { openedAt: c.openedAt ?? new Date(), openCount: { increment: 1 } },
+    }).catch(() => undefined);
     if (!c.confirmedAt) return { state: 'pending', amount };
     return { state: 'ready', amount };
 }

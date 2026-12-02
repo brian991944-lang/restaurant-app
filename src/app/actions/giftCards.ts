@@ -326,6 +326,8 @@ export type ClaimRow = {
     confirmedAt: string | null;
     confirmedByName: string | null;
     expiresAt: string;
+    openedAt: string | null;
+    openCount: number;
     claimedAt: string | null;
     cancelledAt: string | null;
     createdAt: string;
@@ -335,14 +337,15 @@ export type ClaimRow = {
 function claimRow(r: {
     id: string; token: string; amountCents: number; toastCheck: string | null; issuedByName: string;
     firmaPath: string | null; firmaBox: string | null; confirmedAt: Date | null; confirmedByName: string | null;
-    expiresAt: Date; claimedAt: Date | null; cancelledAt: Date | null; createdAt: Date;
+    expiresAt: Date; openedAt: Date | null; openCount: number; claimedAt: Date | null; cancelledAt: Date | null; createdAt: Date;
     giftCard: { id: string; code: string; toNames: string | null; recipientEmail: string; emailStatus: 'PENDIENTE_ENVIO' | 'ENVIADO' | 'ERROR' } | null;
 }): ClaimRow {
     return {
         id: r.id, token: r.token, amountCents: r.amountCents, toastCheck: r.toastCheck, issuedByName: r.issuedByName,
         firmaPath: r.firmaPath, firmaBox: r.firmaBox,
         confirmedAt: r.confirmedAt?.toISOString() ?? null, confirmedByName: r.confirmedByName,
-        expiresAt: r.expiresAt.toISOString(), claimedAt: r.claimedAt?.toISOString() ?? null,
+        expiresAt: r.expiresAt.toISOString(), openedAt: r.openedAt?.toISOString() ?? null, openCount: r.openCount,
+        claimedAt: r.claimedAt?.toISOString() ?? null,
         cancelledAt: r.cancelledAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString(),
         card: r.giftCard,
     };
