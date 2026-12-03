@@ -8,6 +8,7 @@ import { useAdmin } from '@/components/AdminContext';
 import Papa from 'papaparse';
 import AddIngredientModal from '@/components/modals/AddIngredientModal';
 import InventarioBoxes from './InventarioBoxes';
+import ConteoSheet from './ConteoSheet';
 import ManageOptionsModal from '@/components/modals/ManageOptionsModal';
 import RecipeBuilderModal from '@/components/modals/RecipeBuilderModal';
 import AdjustStockModal from '@/components/modals/AdjustStockModal';
@@ -80,7 +81,7 @@ const MOCK_PRODUCTION: ProductionSchedule[] = [
 
 export default function InventoryPage() {
     const { isAdmin } = useAdmin();
-    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('BOXES');
+    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('BOXES');
     const tInventario = useTranslations('Inventario');
     const [boxSearch, setBoxSearch] = useState('');
     const [boxGroups, setBoxGroups] = useState<number | null>(null);
@@ -717,6 +718,7 @@ export default function InventoryPage() {
                             { id: 'BOXES', label: tInventario('tabBoxes') },
                             { id: 'ALL', label: tInventario('tabTable') },
                             { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
+                            { id: 'CONTAR', label: tInventario('tabCount') },
                             ...(isAdmin ? [
                                 { id: 'PREP_RECIPES', label: locale === 'es' ? 'Costeo de Receta' : 'Recipe Costing' },
                                 { id: 'CATEGORIES', label: locale === 'es' ? 'Categorías y Proveedores' : 'Categories & Suppliers' }
@@ -797,6 +799,10 @@ export default function InventoryPage() {
                         setIsAddModalOpen(true);
                     }}
                 />
+            )}
+
+            {activeTab === 'CONTAR' && (
+                <ConteoSheet locale={locale === 'en' ? 'en' : 'es'} isAdmin={isAdmin} />
             )}
 
             {activeTab === 'ALL' && (

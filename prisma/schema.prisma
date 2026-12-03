@@ -107,6 +107,11 @@ model Ingredient {
   cleaningOutputs   CleaningOutput[]
   rawPieces         RawPiece[]
 
+  // Conteo (auditoría): the one fridge/freezer this item is counted under. Null = not counted.
+  auditEquipmentId  String?
+  auditEquipment    AuditEquipment?  @relation(fields: [auditEquipmentId], references: [id])
+  auditCountLines   AuditCountLine[]
+
   // Rules
   isRuleTarget    RecurringPrepRule[] @relation("RuleTarget")
   isRuleBase      RecurringPrepRule[] @relation("RuleBase")
@@ -1924,4 +1929,42 @@ model GiftCardClaim {
   createdAt       DateTime  @default(now())
 
   @@index([createdAt])
+}
+
+/// Conteo físico (auditoría). A fridge or freezer is only a label on the item:
+/// each counted ingredient has ONE home (Ingredient.auditEquipmentId) and the
+/// count sheet lists items under their home, in walking order.
+model AuditEquipment {
+  id          String       @id @default(cuid())
+  nameEs      String
+  nameEn      String
+  zone        String       // PATIO | COCINA
+  isFreezer   Boolean      @default(false)
+  sortOrder   Int          @default(0)
+  isActive    Boolean      @default(true)
+  ingredients Ingredient[]
+}
+
+/// One saved count. Capture only: saving never touches Inventory.
+model AuditCount {
+  id            String           @id @default(cuid())
+  countedByName String
+  timing        String           // ANTES_DE_ABRIR | AL_CIERRE
+  businessDate  DateTime         @db.Date
+  createdAt     DateTime         @default(now())
+  lines         AuditCountLine[]
+
+  @@index([createdAt])
+}
+
+model AuditCountLine {
+  id           String     @id @default(cuid())
+  countId      String
+  count        AuditCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  qty          Float
+
+  @@unique([countId, ingredientId])
+  @@index([ingredientId])
 }
