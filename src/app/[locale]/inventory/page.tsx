@@ -81,7 +81,7 @@ const MOCK_PRODUCTION: ProductionSchedule[] = [
 
 export default function InventoryPage() {
     const { isAdmin } = useAdmin();
-    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('BOXES');
+    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('CONTAR');
     const tInventario = useTranslations('Inventario');
     const [boxSearch, setBoxSearch] = useState('');
     const [boxGroups, setBoxGroups] = useState<number | null>(null);
@@ -715,10 +715,8 @@ export default function InventoryPage() {
                 <div className="inv-cmd-controls">
                     <div className="inv-seg" role="tablist">
                         {[
-                            { id: 'BOXES', label: tInventario('tabBoxes') },
-                            { id: 'ALL', label: tInventario('tabTable') },
-                            { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
                             { id: 'CONTAR', label: tInventario('tabCount') },
+                            { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
                             ...(isAdmin ? [
                                 { id: 'PREP_RECIPES', label: locale === 'es' ? 'Costeo de Receta' : 'Recipe Costing' },
                                 { id: 'CATEGORIES', label: locale === 'es' ? 'Categorías y Proveedores' : 'Categories & Suppliers' }
