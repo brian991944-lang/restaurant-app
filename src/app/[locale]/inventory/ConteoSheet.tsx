@@ -116,7 +116,16 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
     const inZone = sheet.equipment.filter(e => e.zone === zone);
     // Mapa shows one fridge at a time: the tapped one, else the first in this area that holds items.
     const selected = inZone.find(e => e.id === picked[zone]) ?? inZone.find(e => e.items.length > 0) ?? inZone[0] ?? null;
-    const visible = view === 'LIST' ? sheet.equipment : selected ? [selected] : [];
+    // Lista is ingredients only: one flat A–Z list, no fridge sections (the fridge is a small note on the row).
+    // Mapa shows the tapped fridge as a section.
+    type Group = { key: string; eq: (typeof sheet.equipment)[number] | null; rows: { item: (typeof allItems)[number]; eq: (typeof sheet.equipment)[number] }[] };
+    const groups: Group[] = view === 'LIST'
+        ? [{
+            key: 'all', eq: null,
+            rows: sheet.equipment.flatMap(eq => eq.items.map(item => ({ item, eq })))
+                .sort((a, b) => itemName(a.item).localeCompare(itemName(b.item), locale)),
+        }]
+        : selected ? [{ key: selected.id, eq: selected, rows: selected.items.map(item => ({ item, eq: selected })) }] : [];
 
     return (
         <div style={{ marginTop: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -178,28 +187,30 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                 </>
             )}
 
-            {visible.map(eq => (
-                <section key={eq.id} className="cnt-card" aria-label={locale === 'es' ? eq.nameEs : eq.nameEn}>
-                    <div className="cnt-head">
-                        <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{locale === 'es' ? eq.nameEs : eq.nameEn}</h2>
-                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                            {zoneLabel(eq.zone)} · {t('itemCount', { count: eq.items.length })}
-                        </span>
-                    </div>
-                    {eq.items.length === 0 && (
-                        <div className="cnt-row" style={{ color: 'var(--text-secondary)' }}>{t('emptySection')}</div>
+            {groups.map(g => (
+                <section key={g.key} className="cnt-card" aria-label={g.eq ? eqName(g.eq) : t('listLabel')}>
+                    {g.eq && (
+                        <div className="cnt-head">
+                            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{eqName(g.eq)}</h2>
+                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                                {zoneLabel(g.eq.zone)} · {t('itemCount', { count: g.rows.length })}
+                            </span>
+                        </div>
                     )}
-                    {eq.items.map(item => {
+                    {g.rows.length === 0 && (
+                        <div className="cnt-row" style={{ color: 'var(--text-secondary)', borderTop: g.eq ? undefined : 'none' }}>{g.eq ? t('emptySection') : t('emptyList')}</div>
+                    )}
+                    {g.rows.map(({ item, eq }, rowIndex) => {
                         const value = values[item.id] ?? '';
                         const p = parsed[item.id];
                         const bad = Number.isNaN(p);
                         const parent = locale === 'es' && item.parentNameEs ? item.parentNameEs : item.parentName;
                         return (
-                            <div key={item.id} className="cnt-row">
+                            <div key={item.id} className="cnt-row" style={!g.eq && rowIndex === 0 ? { borderTop: 'none' } : undefined}>
                                 <div className="cnt-name">
                                     <label htmlFor={`cnt-${item.id}`} style={{ fontWeight: 600, display: 'block' }}>{itemName(item)}</label>
                                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                                        {parent ? `${parent} · ` : ''}
+                                        {!g.eq ? `${eqName(eq)} · ` : ''}{parent ? `${parent} · ` : ''}
                                         {item.lastQty === null ? t('neverCounted') : t('lastQty', { qty: fmt(item.lastQty), unit: unitLabel(item.metric, locale) })}
                                     </span>
                                 </div>
@@ -219,16 +230,16 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                             </div>
                         );
                     })}
-                    {isAdmin && unassigned.length > 0 && (
+                    {g.eq && isAdmin && unassigned.length > 0 && (
                         <div className="cnt-row">
-                            <select aria-label={t('addTo', { name: locale === 'es' ? eq.nameEs : eq.nameEn })} value={addPick[eq.id] ?? ''}
+                            <select aria-label={t('addTo', { name: locale === 'es' ? g.eq!.nameEs : g.eq!.nameEn })} value={addPick[g.eq!.id] ?? ''}
                                 style={{ ...field, flex: '1 1 240px' }}
-                                onChange={e => setAddPick(a => ({ ...a, [eq.id]: e.target.value }))}>
+                                onChange={e => setAddPick(a => ({ ...a, [g.eq!.id]: e.target.value }))}>
                                 <option value="">{t('addPlaceholder')}</option>
                                 {unassigned.map(o => <option key={o.id} value={o.id}>{itemName(o)}</option>)}
                             </select>
-                            <button type="button" disabled={!addPick[eq.id]} style={{ ...field, cursor: 'pointer', fontWeight: 600 }}
-                                onClick={async () => { const id = addPick[eq.id]; if (!id) return; setAddPick(a => ({ ...a, [eq.id]: '' })); await assign(id, eq.id); }}>
+                            <button type="button" disabled={!addPick[g.eq!.id]} style={{ ...field, cursor: 'pointer', fontWeight: 600 }}
+                                onClick={async () => { const id = addPick[g.eq!.id]; if (!id) return; setAddPick(a => ({ ...a, [g.eq!.id]: '' })); await assign(id, g.eq!.id); }}>
                                 {t('add')}
                             </button>
                         </div>

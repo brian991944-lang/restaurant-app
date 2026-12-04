@@ -1338,6 +1338,8 @@
     "kindFridge": "NEVERA",
     "tileProgress": "{filled} de {total} contados",
     "itemCount": "{count} artículos",
+    "listLabel": "Lista de ingredientes",
+    "emptyList": "Todavía no hay ingredientes en la lista. Agrégalos desde Mapa.",
     "emptySection": "Sin artículos asignados todavía.",
     "neverCounted": "Sin conteo anterior",
     "lastQty": "Último conteo: {qty} {unit}",

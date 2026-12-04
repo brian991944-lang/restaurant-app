@@ -1338,6 +1338,8 @@
     "kindFridge": "FRIDGE",
     "tileProgress": "{filled} of {total} counted",
     "itemCount": "{count} items",
+    "listLabel": "Ingredient list",
+    "emptyList": "No ingredients on the list yet. Add them from Map.",
     "emptySection": "No items assigned yet.",
     "neverCounted": "No previous count",
     "lastQty": "Last count: {qty} {unit}",
