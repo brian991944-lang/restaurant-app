@@ -6,8 +6,10 @@ import { getAuditSheet, saveAuditCount, getAuditUnassigned, setAuditEquipment, t
 import { getPrepUsers } from '@/app/actions/users';
 import { unitLabel } from '@/lib/purchaseUnits';
 
-// "Contar" tab (everyone). One list in walking order: each fridge / freezer is a
-// section header and every item sits under its one home. Type a number per item
+// Inventario "Lista" and "Mapa" tabs (everyone), one component so typed counts
+// survive switching between them. Lista: one list in walking order, each fridge
+// / freezer a section header with every item under its one home. Mapa: an
+// Afuera / Adentro switch, one tile per fridge, and the tapped fridge's items. Type a number per item
 // ("40+12" adds up, for an item split across two places) and save. Capture
 // only — saving never changes stock. Admins can also add an item to a section
 // or change where an item is counted. No backdrop-filter / transform / filter /
@@ -16,6 +18,7 @@ import { unitLabel } from '@/lib/purchaseUnits';
 interface Props {
     locale: 'es' | 'en';
     isAdmin: boolean;
+    view: 'LIST' | 'MAP';
 }
 
 /** "40+12" → 52, "12,5" → 12.5. Blank → null (not counted). Anything else → NaN. */
@@ -33,7 +36,7 @@ function parseQty(raw: string): number | null {
 
 const fmt = (n: number) => Number(n.toFixed(2)).toString();
 
-export default function ConteoSheet({ locale, isAdmin }: Props) {
+export default function ConteoSheet({ locale, isAdmin, view }: Props) {
     const t = useTranslations('Conteo');
     const [sheet, setSheet] = useState<AuditSheet | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,6 +48,8 @@ export default function ConteoSheet({ locale, isAdmin }: Props) {
     const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
     const [unassigned, setUnassigned] = useState<{ id: string; name: string; nameEs: string | null }[]>([]);
     const [addPick, setAddPick] = useState<Record<string, string>>({});
+    const [zone, setZone] = useState<'PATIO' | 'COCINA'>('PATIO');
+    const [picked, setPicked] = useState<Record<string, string>>({});
 
     const load = useCallback(async () => {
         const res = await getAuditSheet();
@@ -105,7 +110,13 @@ export default function ConteoSheet({ locale, isAdmin }: Props) {
         height: '48px', padding: '0 0.75rem', borderRadius: '10px', border: '1px solid var(--border)',
         background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '1rem', maxWidth: '100%',
     };
-    const zoneLabel = (zone: string) => (zone === 'PATIO' ? t('zonePatio') : t('zoneCocina'));
+    const zoneLabel = (z: string) => (z === 'PATIO' ? t('zonePatio') : t('zoneCocina'));
+    const eqName = (e: { nameEs: string; nameEn: string }) => (locale === 'es' ? e.nameEs : e.nameEn);
+    const isCounted = (id: string) => parsed[id] !== null && !Number.isNaN(parsed[id]);
+    const inZone = sheet.equipment.filter(e => e.zone === zone);
+    // Mapa shows one fridge at a time: the tapped one, else the first in this area that holds items.
+    const selected = inZone.find(e => e.id === picked[zone]) ?? inZone.find(e => e.items.length > 0) ?? inZone[0] ?? null;
+    const visible = view === 'LIST' ? sheet.equipment : selected ? [selected] : [];
 
     return (
         <div style={{ marginTop: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -117,6 +128,18 @@ export default function ConteoSheet({ locale, isAdmin }: Props) {
                 .cnt-input { width: 120px; height: 48px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--bg-primary);
                     color: var(--text-primary); font-size: 1.15rem; font-weight: 600; text-align: center; }
                 .cnt-input.bad { border-color: var(--danger); }
+                .cnt-zone { display: flex; justify-content: center; }
+                .cnt-zone > div { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--bg-secondary); }
+                .cnt-zone button { min-width: 130px; height: 48px; padding: 0 1.25rem; border-radius: 9px; border: 1.5px solid transparent; background: transparent;
+                    color: var(--text-primary); font-size: 1rem; font-weight: 500; cursor: pointer; }
+                .cnt-zone button.active { background: var(--bg-primary); border-color: var(--text-primary); font-weight: 700; }
+                .cnt-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+                .cnt-tile { min-height: 112px; text-align: left; padding: 0.8rem 0.95rem; border-radius: 14px; border: 1.5px solid var(--border); background: var(--bg-primary);
+                    color: var(--text-primary); cursor: pointer; display: flex; flex-direction: column; gap: 4px; font: inherit; }
+                .cnt-tile.active { border: 2.5px solid var(--accent-primary); }
+                .cnt-tile .k { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--text-secondary); }
+                .cnt-tile .n { font-size: 1.05rem; font-weight: 600; }
+                .cnt-tile .m { font-size: 0.85rem; color: var(--text-secondary); }
             `}</style>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
@@ -128,7 +151,34 @@ export default function ConteoSheet({ locale, isAdmin }: Props) {
                 <strong style={{ fontSize: '1.05rem' }}>{t('progress', { filled, total: allItems.length })}</strong>
             </div>
 
-            {sheet.equipment.map(eq => (
+            {view === 'MAP' && (
+                <>
+                    <div className="cnt-zone">
+                        <div role="group" aria-label={t('zoneGroup')}>
+                            {(['PATIO', 'COCINA'] as const).map(z => (
+                                <button key={z} type="button" aria-pressed={zone === z} className={zone === z ? 'active' : ''} onClick={() => setZone(z)}>
+                                    {zoneLabel(z)}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="cnt-tiles">
+                        {inZone.map(e => {
+                            const done = e.items.filter(i => isCounted(i.id)).length;
+                            return (
+                                <button key={e.id} type="button" aria-pressed={selected?.id === e.id} className={`cnt-tile${selected?.id === e.id ? ' active' : ''}`}
+                                    onClick={() => setPicked(p => ({ ...p, [zone]: e.id }))}>
+                                    <span className="k">{e.isFreezer ? t('kindFreezer') : t('kindFridge')}</span>
+                                    <span className="n">{eqName(e)}</span>
+                                    <span className="m">{e.items.length === 0 ? t('emptySection') : t('tileProgress', { filled: done, total: e.items.length })}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </>
+            )}
+
+            {visible.map(eq => (
                 <section key={eq.id} className="cnt-card" aria-label={locale === 'es' ? eq.nameEs : eq.nameEn}>
                     <div className="cnt-head">
                         <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{locale === 'es' ? eq.nameEs : eq.nameEn}</h2>

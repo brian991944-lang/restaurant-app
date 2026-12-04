@@ -81,7 +81,7 @@ const MOCK_PRODUCTION: ProductionSchedule[] = [
 
 export default function InventoryPage() {
     const { isAdmin } = useAdmin();
-    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('CONTAR');
+    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'MAPA' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('CONTAR');
     const tInventario = useTranslations('Inventario');
     const [boxSearch, setBoxSearch] = useState('');
     const [boxGroups, setBoxGroups] = useState<number | null>(null);
@@ -715,9 +715,10 @@ export default function InventoryPage() {
                 <div className="inv-cmd-controls">
                     <div className="inv-seg" role="tablist">
                         {[
-                            { id: 'CONTAR', label: tInventario('tabCount') },
-                            { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
+                            { id: 'CONTAR', label: tInventario('tabList') },
+                            { id: 'MAPA', label: tInventario('tabMap') },
                             ...(isAdmin ? [
+                                { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
                                 { id: 'PREP_RECIPES', label: locale === 'es' ? 'Costeo de Receta' : 'Recipe Costing' },
                                 { id: 'CATEGORIES', label: locale === 'es' ? 'Categorías y Proveedores' : 'Categories & Suppliers' }
                             ] : [])
@@ -799,8 +800,8 @@ export default function InventoryPage() {
                 />
             )}
 
-            {activeTab === 'CONTAR' && (
-                <ConteoSheet locale={locale === 'en' ? 'en' : 'es'} isAdmin={isAdmin} />
+            {(activeTab === 'CONTAR' || activeTab === 'MAPA') && (
+                <ConteoSheet locale={locale === 'en' ? 'en' : 'es'} isAdmin={isAdmin} view={activeTab === 'MAPA' ? 'MAP' : 'LIST'} />
             )}
 
             {activeTab === 'ALL' && (
