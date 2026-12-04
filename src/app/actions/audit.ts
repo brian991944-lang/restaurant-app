@@ -26,6 +26,8 @@ export type AuditSheetItem = {
     metric: string;
     parentName: string | null;
     parentNameEs: string | null;
+    categoryName: string | null;
+    categoryNameEs: string | null;
     lastQty: number | null;
 };
 
@@ -56,6 +58,7 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                     select: {
                         id: true, name: true, nameEs: true, metric: true,
                         parent: { select: { name: true, nameEs: true } },
+                        category: { select: { name: true, nameEs: true } },
                     },
                 },
             },
@@ -87,6 +90,7 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                     items: e.ingredients.map(i => ({
                         id: i.id, name: i.name, nameEs: i.nameEs, metric: i.metric,
                         parentName: i.parent?.name ?? null, parentNameEs: i.parent?.nameEs ?? null,
+                        categoryName: i.category?.name ?? null, categoryNameEs: i.category?.nameEs ?? null,
                         lastQty: lastQty.get(i.id) ?? null,
                     })),
                 })),
