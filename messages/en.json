@@ -2078,6 +2078,26 @@
     "errCountTime": "The count time is invalid or in the future.",
     "errCountToast": "Couldn't read Toast for the count's day. Nothing was saved; try again."
   },
+  "SalonItems": {
+    "button": "Add product",
+    "title": "Add a product to the dining room",
+    "hint": "For things Toast doesn't sell: napkins, straws, gloves. Their stock is whatever is counted; nothing is subtracted automatically.",
+    "name": "Name",
+    "group": "Category",
+    "front": "Front",
+    "bodega": "Storage",
+    "save": "Add",
+    "saving": "Adding…",
+    "cancel": "Cancel",
+    "done": "Done",
+    "added": "Added: {names}",
+    "err_NOT_ADMIN": "Sign in as management to add products.",
+    "err_BAD_NAME": "Enter a name (80 characters at most).",
+    "err_BAD_GROUP": "Enter a category (40 characters at most).",
+    "err_BAD_QTY": "Quantities must be whole numbers, not negative.",
+    "err_DUPLICATE": "A product or ingredient with that name already exists.",
+    "err_FAILED": "Couldn't add the product. Try again."
+  },
   "SalonAudit": {
     "button": "Audit inventory",
     "title": "Inventory audit",

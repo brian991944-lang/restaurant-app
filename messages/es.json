@@ -2078,6 +2078,26 @@
     "errCountTime": "La hora del conteo no es válida o está en el futuro.",
     "errCountToast": "No se pudo leer Toast para el día del conteo. No se guardó nada; intenta de nuevo."
   },
+  "SalonItems": {
+    "button": "Agregar producto",
+    "title": "Agregar producto al salón",
+    "hint": "Para cosas que Toast no vende: servilletas, sorbetes, guantes. Su stock es lo que se cuente; no se descuenta solo.",
+    "name": "Nombre",
+    "group": "Categoría",
+    "front": "Front",
+    "bodega": "Bodega",
+    "save": "Agregar",
+    "saving": "Agregando…",
+    "cancel": "Cancelar",
+    "done": "Listo",
+    "added": "Agregado: {names}",
+    "err_NOT_ADMIN": "Inicia sesión como gerencia para agregar productos.",
+    "err_BAD_NAME": "Escribe un nombre (máximo 80 caracteres).",
+    "err_BAD_GROUP": "Escribe una categoría (máximo 40 caracteres).",
+    "err_BAD_QTY": "Las cantidades deben ser números enteros, sin negativos.",
+    "err_DUPLICATE": "Ya existe un producto o ingrediente con ese nombre.",
+    "err_FAILED": "No se pudo agregar el producto. Intenta de nuevo."
+  },
   "SalonAudit": {
     "button": "Auditar inventario",
     "title": "Auditoría de inventario",

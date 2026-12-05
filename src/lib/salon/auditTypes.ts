@@ -20,3 +20,5 @@ export type SalonAuditView = {
 };
 
 export type SalonAuditErrorCode = 'NOT_ADMIN' | 'EMPTY' | 'BAD_QTY' | 'COUNT_TOAST' | 'FAILED';
+
+export type SalonItemErrorCode = 'NOT_ADMIN' | 'BAD_NAME' | 'BAD_GROUP' | 'BAD_QTY' | 'DUPLICATE' | 'FAILED';
