@@ -319,6 +319,33 @@ export async function getCajaDia(businessDate?: string) {
     };
 }
 
+/**
+ * The last count before today: each box's contado on the newest non-anulado
+ * corte of an earlier business day. The Apertura screen shows it beside the
+ * morning count, once both boxes are typed, so what was left the night before
+ * and what is found in the morning can be told apart. Null when there is none.
+ */
+export async function getCajaUltimoConteo(): Promise<{
+    businessDate: string;
+    tipo: CajaCorteTipo;
+    blancaCents: number | null;
+    negraCents: number | null;
+} | null> {
+    try {
+        const last = await prisma.cajaCorte.findFirst({
+            where: { businessDate: { lt: getBusinessDate() }, anuladoAt: null },
+            orderBy: [{ businessDate: 'desc' }, { seq: 'desc' }],
+            select: { businessDate: true, tipo: true, lineas: { select: { caja: true, contadoCents: true } } },
+        });
+        if (!last) return null;
+        const of = (caja: CajaBox) => last.lineas.find(l => l.caja === caja)?.contadoCents ?? null;
+        return { businessDate: last.businessDate, tipo: last.tipo, blancaCents: of('BLANCA'), negraCents: of('NEGRA') };
+    } catch (e) {
+        console.error('Failed to load last caja count:', e);
+        return null;
+    }
+}
+
 export type CajaHistorialResult =
     | {
         success: true;

@@ -945,6 +945,8 @@
     "compare": "Compare",
     "edit_amounts": "Edit amounts",
     "no_opening": "No opening recorded. Record today's opening before this count.",
+    "last_count_title": "Last count · {date}",
+    "last_count_was": "was {amount} · difference",
     "negra_reference": "Estimated reference: {amount} (open tables: {count}) — not checked at shift changes",
     "reason_required": "Reason (required)",
     "reason_optional": "Reason (optional)",

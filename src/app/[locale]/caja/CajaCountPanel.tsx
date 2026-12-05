@@ -1,16 +1,16 @@
 'use client';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { toPng } from 'html-to-image';
-import { getCajaEsperado, createCajaCorte, marcarCajaCompartido, type CajaEsperadoResult } from '@/app/actions/caja';
+import { getCajaEsperado, getCajaUltimoConteo, createCajaCorte, marcarCajaCompartido, type CajaEsperadoResult } from '@/app/actions/caja';
 import { TOLERANCIA_CENTS, nivelFor } from '@/lib/cajaRules';
 import { formatMoney } from '@/lib/money';
 import { businessDateToUtcDate, formatBusinessDateEs } from '@/lib/businessDay';
 import SignaturePad, { type SignatureValue } from '@/components/ui/SignaturePad';
 import SenderPicker, { senderDisplayNames } from '@/components/ui/SenderPicker';
 import CajaShareCapture, { type ShareCorteData, type ShareMovData } from './CajaShareCapture';
-import { NivelBadge, SinVerificar, PosibleTraslado, signedMoney, parseAmount, nyHour } from './cajaUi';
+import { NivelBadge, SinVerificar, PosibleTraslado, signedMoney, parseAmount, nyHour, longDate } from './cajaUi';
 
 type Tipo = 'APERTURA' | 'RELEVO' | 'CIERRE';
 type Rol = 'APERTURA' | 'SALIENTE' | 'ENTRANTE' | 'CIERRE';
@@ -56,6 +56,17 @@ export default function CajaCountPanel({ tipo, staff, businessDate, nextSeq, mov
     onSaved: (corteId: string) => void;
 }) {
     const t = useTranslations('Caja');
+    const locale = useLocale();
+
+    // APERTURA only: the last count of an earlier day, shown once both boxes
+    // are typed so the count itself stays blind.
+    const [ultimo, setUltimo] = useState<Awaited<ReturnType<typeof getCajaUltimoConteo>>>(null);
+    useEffect(() => {
+        if (tipo !== 'APERTURA') return;
+        let cancelled = false;
+        getCajaUltimoConteo().then(r => { if (!cancelled) setUltimo(r); }).catch(() => { /* reference only */ });
+        return () => { cancelled = true; };
+    }, [tipo]);
 
     const [blancaStr, setBlancaStr] = useState('');
     const [negraStr, setNegraStr] = useState('');
@@ -500,6 +511,27 @@ export default function CajaCountPanel({ tipo, staff, businessDate, nextSeq, mov
 
                 {moneyInput('BLANCA', blancaStr, setBlancaStr)}
                 {moneyInput('NEGRA', negraStr, setNegraStr)}
+
+                {tipo === 'APERTURA' && ultimo && blancaCents !== null && negraCents !== null && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '1rem 1.1rem', borderRadius: '12px', border: '1px solid var(--border)', background: 'rgba(255,255,255,0.03)' }}>
+                        <span style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
+                            {t('last_count_title', { date: longDate(businessDateToUtcDate(ultimo.businessDate), locale) })}
+                        </span>
+                        {([['BLANCA', ultimo.blancaCents, blancaCents], ['NEGRA', ultimo.negraCents, negraCents]] as const).map(([caja, antes, ahora]) => (
+                            antes === null ? null : (
+                                <div key={caja} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', fontSize: '1.05rem' }}>
+                                    <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{t(`box_${caja}`)}</span>
+                                    <span style={{ color: 'var(--text-secondary)' }}>
+                                        {t('last_count_was', { amount: formatMoney(antes) })}{' '}
+                                        <strong style={{ color: ahora - antes === 0 ? 'var(--success)' : 'var(--danger)' }}>
+                                            {signedMoney(ahora - antes)}
+                                        </strong>
+                                    </span>
+                                </div>
+                            )
+                        ))}
+                    </div>
+                )}
 
                 {tipo === 'CIERRE' && (
                     <label style={{

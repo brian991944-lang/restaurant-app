@@ -945,6 +945,8 @@
     "compare": "Ver comparación",
     "edit_amounts": "Editar cantidades",
     "no_opening": "Sin apertura registrada. Registra la apertura de hoy antes de este corte.",
+    "last_count_title": "Último conteo · {date}",
+    "last_count_was": "antes {amount} · diferencia",
     "negra_reference": "Referencia estimada: {amount} (mesas abiertas: {count}) — no se verifica en relevos",
     "reason_required": "Motivo (obligatorio)",
     "reason_optional": "Motivo (opcional)",
