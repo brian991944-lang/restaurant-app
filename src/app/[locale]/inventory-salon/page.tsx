@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChevronDown, ChevronRight, Download, RefreshCw, Package, Pencil, Tags, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardCheck, Download, RefreshCw, Package, Pencil, Tags, Trash2 } from 'lucide-react';
 import { useAdmin } from '@/components/AdminContext';
 import { fetchCloverItemsForSalon, importSalonDrinksFromClover, pushSalonItemToClover, syncSalonFromClover } from '@/app/actions/clover';
 import {
     getSalonLiveStock, refreshSalonSales, updateSalonStock,
     getSalonGroups, createSalonGroup, renameSalonGroup, deleteSalonGroup
 } from '@/app/actions/inventory';
+import SalonAuditModal from './SalonAuditModal';
 
 type CloverResult = Awaited<ReturnType<typeof fetchCloverItemsForSalon>>;
 type CloverItem = CloverResult['items'][number];
@@ -376,6 +377,8 @@ function AdminSalonView() {
 
     const [groups, setGroups] = useState<SalonGroupRow[]>([]);
     const [isGroupsOpen, setIsGroupsOpen] = useState(false);
+    const [isAuditOpen, setIsAuditOpen] = useState(false);
+    const tAudit = useTranslations('SalonAudit');
 
     const [isSyncConfirmOpen, setIsSyncConfirmOpen] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
@@ -667,6 +670,21 @@ function AdminSalonView() {
                         >
                             <Tags size={20} />
                             <span>Categorías</span>
+                        </button>
+                    )}
+
+                    {isAdmin && (
+                        <button
+                            onClick={() => setIsAuditOpen(true)}
+                            className="btn-primary"
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '0.75rem',
+                                borderRadius: '8px', padding: '0.9rem 1.4rem', minHeight: '56px',
+                                fontSize: '1.1rem', fontWeight: 600
+                            }}
+                        >
+                            <ClipboardCheck size={20} />
+                            <span>{tAudit('button')}</span>
                         </button>
                     )}
                 </div>
@@ -1070,6 +1088,25 @@ function AdminSalonView() {
                     </div>
                 )}
             </div>
+
+            {isAdmin && isAuditOpen && (
+                <SalonAuditModal
+                    items={salonRows.flatMap(row => {
+                        const shown = shownStock(row);
+                        return shown
+                            ? [{
+                                ingredientId: row.id,
+                                name: row.name,
+                                group: row.salonStock?.salonGroup || NO_GROUP,
+                                expectedFront: shown.front,
+                                expectedBodega: shown.bodega
+                            }]
+                            : [];
+                    })}
+                    onClose={() => setIsAuditOpen(false)}
+                    onSaved={() => loadSalon(true)}
+                />
+            )}
 
             {isAdmin && isGroupsOpen && (
                 <GroupsModal

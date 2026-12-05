@@ -16,6 +16,11 @@
  * The count's own business day is split at the count: countBaseQty holds what
  * Toast sold that day before countedAt (fixed when the count is saved), and
  * only the rest of that day is subtracted.
+ *
+ * Once a day is locked (PosClosingItemQty, written by the nightly cron before
+ * Toast voids the checks still open at 3 AM) its figure never drops below the
+ * locked one: a drink on a check that Toast voids overnight stays subtracted.
+ * A void during service, before the lock, still gives the drink back.
  */
 import prisma from '@/lib/prisma';
 import { PosSource } from '@prisma/client';
@@ -66,6 +71,96 @@ async function menuItemsBySalonItem(
     return new Map(stocks.map(s => [s.ingredientId, s.cloverItemId ? byClover.get(s.cloverItemId) ?? [] : []]));
 }
 
+/**
+ * menuItemId → business date → units sold (paid + open) from `firstDay` on,
+ * never less than the day's locked figure.
+ */
+async function salesByMenuItemDay(menuIds: string[], firstDay: string | null): Promise<Map<string, Map<string, number>>> {
+    const sales = new Map<string, Map<string, number>>();
+    if (!firstDay || menuIds.length === 0) return sales;
+    const since = { gte: dateColumn(firstDay) };
+    const [rows, locks]: [
+        { menuItemId: string | null; businessDate: Date; paidQty: number; openQty: number }[],
+        { menuItemId: string; businessDate: Date; qty: number }[]
+    ] = await Promise.all([
+        prisma.posDailyItemSales.findMany({
+            where: { source: PosSource.TOAST, kind: 'ITEM', menuItemId: { in: menuIds }, businessDate: since },
+            select: { menuItemId: true, businessDate: true, paidQty: true, openQty: true }
+        }),
+        prisma.posClosingItemQty.findMany({
+            where: { source: PosSource.TOAST, menuItemId: { in: menuIds }, businessDate: since },
+            select: { menuItemId: true, businessDate: true, qty: true }
+        })
+    ]);
+    for (const r of rows) {
+        if (!r.menuItemId) continue;
+        const day = r.businessDate.toISOString().slice(0, 10);
+        const byDay = sales.get(r.menuItemId) ?? new Map<string, number>();
+        byDay.set(day, (byDay.get(day) ?? 0) + r.paidQty + r.openQty);
+        sales.set(r.menuItemId, byDay);
+    }
+    for (const l of locks) {
+        const day = l.businessDate.toISOString().slice(0, 10);
+        const byDay = sales.get(l.menuItemId) ?? new Map<string, number>();
+        byDay.set(day, Math.max(byDay.get(day) ?? 0, l.qty));
+        sales.set(l.menuItemId, byDay);
+    }
+    return sales;
+}
+
+/**
+ * Lock a business day: keep each mapped item's paid + open quantity as the
+ * least that day will ever count as sold. Reads the stored figures, so call it
+ * right after the day was re-read from Toast. Safe to repeat: a locked figure
+ * only grows. Returns how many items are locked for the day.
+ */
+export async function lockToastClosingQty(date: string): Promise<number> {
+    const businessDate = dateColumn(date);
+    const rows: { menuItemId: string | null; paidQty: number; openQty: number }[] = await prisma.posDailyItemSales.findMany({
+        where: { source: PosSource.TOAST, kind: 'ITEM', businessDate, menuItemId: { not: null } },
+        select: { menuItemId: true, paidQty: true, openQty: true }
+    });
+    const totals = new Map<string, number>();
+    for (const r of rows) {
+        if (!r.menuItemId) continue;
+        totals.set(r.menuItemId, (totals.get(r.menuItemId) ?? 0) + r.paidQty + r.openQty);
+    }
+    const existing: { menuItemId: string; qty: number }[] = await prisma.posClosingItemQty.findMany({
+        where: { source: PosSource.TOAST, businessDate },
+        select: { menuItemId: true, qty: true }
+    });
+    const lockedQty = new Map(existing.map(e => [e.menuItemId, e.qty]));
+    const toLock = [...totals]
+        .map(([menuItemId, total]) => ({ menuItemId, qty: Math.round(total) }))
+        .filter(l => l.qty > 0 && (lockedQty.get(l.menuItemId) ?? 0) < l.qty);
+    if (toLock.length) {
+        await prisma.$transaction(toLock.map(l => prisma.posClosingItemQty.upsert({
+            where: { source_businessDate_menuItemId: { source: PosSource.TOAST, businessDate, menuItemId: l.menuItemId } },
+            create: { source: PosSource.TOAST, businessDate, menuItemId: l.menuItemId, qty: l.qty },
+            update: { qty: l.qty, lockedAt: new Date() }
+        })));
+    }
+    return prisma.posClosingItemQty.count({ where: { source: PosSource.TOAST, businessDate } });
+}
+
+/**
+ * countBaseQty for counts taken right now: everything today's stored Toast
+ * figures show as sold is already off the shelf. Reads the stored figures, so
+ * re-read today from Toast first. Keyed by ingredientId.
+ */
+export async function countBaseQtyNow(
+    stocks: { ingredientId: string; cloverItemId: string | null }[], now: Date
+): Promise<Map<string, number>> {
+    const day = toastBusinessDateOf(now);
+    const links = await menuItemsBySalonItem(stocks);
+    const menuIds = [...new Set(stocks.flatMap(s => links.get(s.ingredientId) ?? []))];
+    const sales = await salesByMenuItemDay(menuIds, day);
+    return new Map(stocks.map(s => {
+        const sold = (links.get(s.ingredientId) ?? []).reduce((n, id) => n + (sales.get(id)?.get(day) ?? 0), 0);
+        return [s.ingredientId, Math.round(sold)];
+    }));
+}
+
 /** Live figures for each stock row, keyed by ingredientId. */
 export async function computeSalonLive(stocks: SalonStockForLive[]): Promise<Map<string, SalonLive>> {
     const links = await menuItemsBySalonItem(stocks);
@@ -75,23 +170,7 @@ export async function computeSalonLive(stocks: SalonStockForLive[]): Promise<Map
         .reduce<string | null>((min, d) => (!min || d < min ? d : min), null);
     const menuIds = [...new Set(counted.flatMap(s => links.get(s.ingredientId) ?? []))];
 
-    const rows: { menuItemId: string | null; businessDate: Date; paidQty: number; openQty: number }[] =
-        firstDay && menuIds.length
-            ? await prisma.posDailyItemSales.findMany({
-                where: { source: PosSource.TOAST, kind: 'ITEM', menuItemId: { in: menuIds }, businessDate: { gte: dateColumn(firstDay) } },
-                select: { menuItemId: true, businessDate: true, paidQty: true, openQty: true }
-            })
-            : [];
-
-    // menuItemId → business date → units sold (paid + open)
-    const sales = new Map<string, Map<string, number>>();
-    for (const r of rows) {
-        if (!r.menuItemId) continue;
-        const day = r.businessDate.toISOString().slice(0, 10);
-        const byDay = sales.get(r.menuItemId) ?? new Map<string, number>();
-        byDay.set(day, (byDay.get(day) ?? 0) + r.paidQty + r.openQty);
-        sales.set(r.menuItemId, byDay);
-    }
+    const sales = await salesByMenuItemDay(menuIds, firstDay);
 
     const out = new Map<string, SalonLive>();
     for (const s of stocks) {

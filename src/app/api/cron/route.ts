@@ -3,6 +3,7 @@ import { syncCloverSales } from '@/app/actions/clover';
 import { runToastConsumptionCore } from '@/lib/pos/toastConsumption';
 import { snapshotToastDailySalesCore } from '@/lib/pos/toastDailySales';
 import { lastToastBusinessDates } from '@/lib/pos/toastBusinessDate';
+import { lockToastClosingQty } from '@/lib/salon/liveStock';
 
 // This function receives a GET request and triggers the sync manually via Cron
 export async function GET(request: Request) {
@@ -43,12 +44,25 @@ export async function GET(request: Request) {
         // so checks closed after the previous run move from open to paid. Reads
         // Toast, writes only PosDailySales; a failure is reported, nothing else.
         let dailySales: unknown;
+        let closingLock: unknown = 'not run';
         try {
             const reports = await snapshotToastDailySalesCore(lastToastBusinessDates(3));
             dailySales = reports.map(r => ({
                 date: r.date, skipped: r.skipped, netPaid: r.netPaidCents, netOpen: r.netOpenCents,
                 paidChecks: r.paidChecks, openChecks: r.openChecks
             }));
+            // Lock the day that just ended while its open checks still count:
+            // Toast voids them at 3 AM, and this cron runs before that. Only
+            // when the day was actually re-read just now.
+            const today = lastToastBusinessDates(1)[0];
+            if (reports.some(r => r.date === today && !r.skipped)) {
+                try {
+                    closingLock = { date: today, items: await lockToastClosingQty(today) };
+                } catch (e) {
+                    console.error('Cron closing lock failed:', e instanceof Error ? e.message : e);
+                    closingLock = { error: e instanceof Error ? e.message : String(e) };
+                }
+            }
         } catch (e) {
             console.error('Cron Toast daily sales failed:', e instanceof Error ? e.message : e);
             dailySales = { error: e instanceof Error ? e.message : String(e) };
@@ -59,7 +73,8 @@ export async function GET(request: Request) {
                 status: 'success',
                 message: `Successfully synced ${result.count} items.`,
                 toast,
-                dailySales
+                dailySales,
+                closingLock
             });
         } else {
             return NextResponse.json({

@@ -1968,3 +1968,44 @@ model AuditCountLine {
   @@unique([countId, ingredientId])
   @@index([ingredientId])
 }
+
+/// What Toast showed as sold (paid + open) for an item when the day was locked
+/// by the nightly cron, before Toast voids the checks still open at 3 AM.
+/// Salón live stock never subtracts less than this for the day, so a drink
+/// that left the shelf stays off it. PosDailyItemSales is rewritten on every
+/// read and keeps following Toast; this row is written once and only grows.
+model PosClosingItemQty {
+  id           String    @id @default(cuid())
+  source       PosSource
+  businessDate DateTime  @db.Date
+  menuItemId   String
+  qty          Int
+  lockedAt     DateTime  @default(now())
+
+  @@unique([source, businessDate, menuItemId])
+}
+
+/// One Salón inventory audit: what the app expected against what was counted.
+/// Saving it also makes the counted numbers the new count on SalonStock.
+model SalonAudit {
+  id        String           @id @default(cuid())
+  auditedAt DateTime         @default(now())
+  lines     SalonAuditLine[]
+
+  @@index([auditedAt])
+}
+
+/// Plain ingredientId and a copy of the name: the history outlives the item.
+model SalonAuditLine {
+  id             String     @id @default(cuid())
+  auditId        String
+  audit          SalonAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  ingredientId   String
+  name           String
+  expectedFront  Int
+  expectedBodega Int
+  countedFront   Int
+  countedBodega  Int
+
+  @@index([auditId])
+}
