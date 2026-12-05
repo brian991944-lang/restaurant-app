@@ -15,6 +15,9 @@ export interface LabelPdfData {
     sub: string | null;
     /** Optional quantity, boxed next to the name. Empty prints nothing. */
     quantity: string;
+    /** Thawed product: the production date, printed on its own row above the main date row. Null leaves the row out. */
+    producedLabel?: string | null;
+    producedValue?: string | null;
     madeLabel: string;
     madeValue: string;
     expiresLabel: string;
@@ -115,9 +118,11 @@ function drawLabel(data: LabelPdfData, lengthMm: number): HTMLCanvasElement {
     const nameH = nameLines.length * lineH(NAME_PT);
     const subH = data.sub ? lineH(SUB_PT) : 0;
     const rowH = lineH(ROW_B_PT);
+    const hasProduced = !!(data.producedLabel && data.producedValue);
+    const rowsH = rowH * (hasProduced ? 2 : 1);
     const barH = lineH(EXP_B_PT) + 1.2 * MM;
     const footH = lineH(FOOT_PT);
-    const blocks = nameH + subH + rowH + barH + footH;
+    const blocks = nameH + subH + rowsH + barH + footH;
     const gap = Math.max((H - PAD_Y * 2 - blocks) / 3, 0.4 * MM);
 
     let y = PAD_Y;
@@ -148,15 +153,20 @@ function drawLabel(data: LabelPdfData, lengthMm: number): HTMLCanvasElement {
     }
     y += gap;
 
-    // Hecho
-    ctx.font = font(ROW_PT, false);
-    ctx.textAlign = 'left';
-    const madeLabelW = ctx.measureText(data.madeLabel).width;
-    ctx.fillText(data.madeLabel, left, y + rowH - ROW_B_PT * PT * 0.26);
-    ctx.font = font(ROW_B_PT, true);
-    ctx.textAlign = 'right';
-    ctx.fillText(fit(ctx, data.madeValue, inner - madeLabelW - 2 * MM), right, y + rowH - ROW_B_PT * PT * 0.26);
-    y += rowH + gap;
+    // Hecho (and, for a thawed product, Hecho + Descongelado)
+    const dateRow = (label: string, value: string) => {
+        ctx.font = font(ROW_PT, false);
+        ctx.textAlign = 'left';
+        const labelW = ctx.measureText(label).width;
+        ctx.fillText(label, left, y + rowH - ROW_B_PT * PT * 0.26);
+        ctx.font = font(ROW_B_PT, true);
+        ctx.textAlign = 'right';
+        ctx.fillText(fit(ctx, value, inner - labelW - 2 * MM), right, y + rowH - ROW_B_PT * PT * 0.26);
+        y += rowH;
+    };
+    if (hasProduced) dateRow(data.producedLabel as string, data.producedValue as string);
+    dateRow(data.madeLabel, data.madeValue);
+    y += gap;
 
     // Vence (black bar)
     ctx.fillRect(left, y, inner, barH);

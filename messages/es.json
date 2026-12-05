@@ -2180,6 +2180,7 @@
     "days": "{count, plural, one {# día} other {# días}}",
     "made": "Hecho",
     "thawed": "Descongelado",
+    "produced_on": "Fecha en que se hizo",
     "expires": "Vence",
     "copies": "Cantidad de etiquetas",
     "skip": "Sin etiqueta",

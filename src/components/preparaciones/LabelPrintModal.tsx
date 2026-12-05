@@ -113,8 +113,20 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
         return () => { alive = false; };
     }, [askCooks]);
 
-    // A thawed product's label shows when it came out of the freezer, not when it was made.
+    // A thawed product's label shows both dates: when the batch was made (read
+    // off the freezer label by the cook; left out when blank, never guessed)
+    // and when it came out of the freezer, which is what "Vence" counts from.
     const madeKey = fridgeOnly ? 'thawed' : 'made';
+    const [producedOn, setProducedOn] = useState(''); // yyyy-mm-dd from the date picker
+    const producedDate = useMemo(() => {
+        if (!fridgeOnly || !/^\d{4}-\d{2}-\d{2}$/.test(producedOn)) return null;
+        const [y, m, d] = producedOn.split('-').map(Number);
+        return new Date(y, m - 1, d);
+    }, [fridgeOnly, producedOn]);
+    const todayIso = useMemo(() => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }, []);
 
     const fullName = product ? (locale === 'es' ? (product.nameEs || product.name) : product.name) : fallbackName;
     const { main, sub } = useMemo(() => splitLabelName(fullName), [fullName]);
@@ -135,6 +147,8 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
             try {
                 const bytes = buildLabelPdf({
                     main, sub, quantity,
+                    producedLabel: producedDate ? t('made') : null,
+                    producedValue: producedDate ? formatLabelDate(producedDate, locale) : null,
                     madeLabel: t(madeKey),
                     madeValue: `${formatLabelDate(made, locale)} · ${formatLabelTime(made, locale)}`,
                     expiresLabel: t('expires'),
@@ -165,6 +179,12 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                 </div>
                 {sub && <div className="fz-label-sub">{sub}</div>}
             </div>
+            {producedDate && (
+                <div className="fz-label-row">
+                    <span>{t('made')}</span>
+                    <b>{formatLabelDate(producedDate, locale)}</b>
+                </div>
+            )}
             <div className="fz-label-row">
                 <span>{t(madeKey)}</span>
                 <b>{formatLabelDate(made, locale)} · {formatLabelTime(made, locale)}</b>
@@ -243,6 +263,20 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                             {label(-1)}
                         </div>
                     </div>
+                )}
+
+                {fridgeOnly && (
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
+                        <span style={{ fontWeight: 600 }}>{t('produced_on')} <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>{t('optional')}</span></span>
+                        <input
+                            type="date"
+                            value={producedOn}
+                            max={todayIso}
+                            onChange={e => setProducedOn(e.target.value)}
+                            aria-label={t('produced_on')}
+                            style={{ width: '170px', height: '44px', padding: '0 0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '1rem' }}
+                        />
+                    </label>
                 )}
 
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
