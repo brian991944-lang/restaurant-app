@@ -152,6 +152,8 @@ export default function SalonAuditModal({ items, onClose, onSaved }: {
                 onClick={e => e.stopPropagation()}
                 className="glass-panel"
                 style={{
+                    // Solid, not glass: the sheet is read while counting, and the page behind showed through.
+                    background: 'var(--bg-primary)',
                     padding: '2rem', maxWidth: '860px', width: '100%', maxHeight: '90vh', overflowY: 'auto',
                     display: 'flex', flexDirection: 'column', gap: '1.25rem'
                 }}
