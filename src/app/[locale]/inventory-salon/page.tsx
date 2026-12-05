@@ -598,6 +598,11 @@ function AdminSalonView() {
     const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b, 'es'));
     const columnCount = isAdmin ? 8 : 7;
 
+    // Hidden while the restaurant runs on Toast. Flip to true to bring the
+    // "Importar desde Clover" and "Sincronizar con Clover" buttons back; the
+    // import and sync code itself is untouched.
+    const SHOW_CLOVER_BUTTONS = false;
+
     const cellStyle = { padding: '1rem 1.25rem', fontSize: '1.05rem' };
     const headStyle = { padding: '1rem 1.25rem', fontWeight: 500, fontSize: '0.95rem' };
 
@@ -615,7 +620,7 @@ function AdminSalonView() {
             {/* SECTION A — Importar desde Clover */}
             <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                 <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                    <button
+                    {SHOW_CLOVER_BUTTONS && <button
                         onClick={handleToggleImport}
                         className="btn-primary"
                         style={{
@@ -627,9 +632,9 @@ function AdminSalonView() {
                         {isImportOpen ? <ChevronDown size={22} /> : <ChevronRight size={22} />}
                         <Download size={20} />
                         <span>Importar desde Clover</span>
-                    </button>
+                    </button>}
 
-                    {isAdmin && (
+                    {SHOW_CLOVER_BUTTONS && isAdmin && (
                         <button
                             onClick={() => setIsSyncConfirmOpen(true)}
                             disabled={isSyncing}
