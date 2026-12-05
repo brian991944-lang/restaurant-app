@@ -67,6 +67,10 @@ export default function MenuAdminPage() {
     const [itemModal, setItemModal] = useState<{ open: boolean; editing: any | null }>({ open: false, editing: null });
     const [itemError, setItemError] = useState<string | null>(null);
 
+    // Hidden while the restaurant runs on Toast. Flip to true to bring the
+    // "Sincronizar con Clover" button back; the sync code itself is untouched.
+    const SHOW_CLOVER_SYNC = false;
+
     // Clover sync state
     const [syncing, setSyncing] = useState(false);
     const [syncResult, setSyncResult] = useState<any>(null);
@@ -353,7 +357,7 @@ export default function MenuAdminPage() {
                                 ))}
                                 <option value={UNCATEGORIZED}>Sin categoría</option>
                             </select>
-                            <button
+                            {SHOW_CLOVER_SYNC && <button
                                 onClick={handleSyncClover}
                                 disabled={syncing}
                                 className="btn-secondary"
@@ -362,7 +366,7 @@ export default function MenuAdminPage() {
                             >
                                 <RefreshCw size={16} style={syncing ? { animation: 'mp-spin 1s linear infinite' } : undefined} />
                                 {syncing ? 'Sincronizando…' : 'Sincronizar con Clover'}
-                            </button>
+                            </button>}
                             <button
                                 onClick={handlePublish}
                                 disabled={publishing}
