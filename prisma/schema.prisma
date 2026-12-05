@@ -406,6 +406,9 @@ model InventoryTransaction {
   qty          Float
   note         String?
   createdAt    DateTime   @default(now())
+
+  @@index([createdAt])
+  @@index([ingredientId, createdAt])
 }
 
 // Recibir compra: one receipt per supplier purchase, posted from the Compras
@@ -566,6 +569,8 @@ model Schedule {
   notes      String?
 
   prepAssignments PrepAssignment[]
+
+  @@index([date])
 }
 
 model PrepAssignment {
@@ -583,6 +588,9 @@ model PrepAssignment {
   user            User                        @relation(fields: [userId], references: [id])
   ingredient      Ingredient                  @relation(fields: [ingredientId], references: [id])
   completedByCooks PrepAssignmentCompletedBy[]
+
+  @@index([scheduleId])
+  @@index([ingredientId])
 }
 
 model DropdownOption {

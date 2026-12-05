@@ -6,7 +6,7 @@ import WeeklyThawScheduleGrid from '@/components/preparaciones/WeeklyThawSchedul
 import CleaningSheet from '@/components/preparaciones/CleaningSheet';
 import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
 import { undoCleaningSession } from '@/app/actions/cleaning';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getDigitalRecipes } from '@/app/actions/recetario';
 import { getDailyPrepTasks, completePrepTask, PrepTask, undoPrepTask, getCompletedPrepLogs, createManualPrepAssignment, deletePrepAssignment, getDefrostingPresets, getAirTightRules, createOrUpdatePrepRule, deleteAirTightRule, applyRulesToCategory } from '@/app/actions/prepSchedule';
 import { getAssignmentsForDate, assignNightShiftTasks } from '@/app/actions/nightShift';
@@ -74,6 +74,10 @@ export default function PrepSchedulePage() {
 
     // UI States
     const [isLoading, setIsLoading] = useState(true);
+    // Tabs (and, for Noche, the target day) whose data is already on screen.
+    // Coming back to one refreshes it quietly instead of blanking the table.
+    const loadedViews = useRef<Set<string>>(new Set());
+    const [savingNight, setSavingNight] = useState(false);
     const [actuals, setActuals] = useState<Record<string, string>>({});
     const [amountWarnings, setAmountWarnings] = useState<Set<string>>(new Set());
     const [assignedCooks, setAssignedCooks] = useState<Record<string, string>>({}); // kept: read by handleCompleteTask (flagged unused)
@@ -214,7 +218,10 @@ export default function PrepSchedulePage() {
     }, [targetAssignDate]);
 
     const loadDataForTab = async (tab: 'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule') => {
-        setIsLoading(true);
+        const viewKey = tab === 'night' ? `night:${targetAssignDate}` : tab;
+        // First visit shows the loading message; later visits keep the current
+        // rows visible while fresh data loads in the background.
+        if (!loadedViews.current.has(viewKey)) setIsLoading(true);
         if (tab === 'thawschedule') {
             // WeeklyThawScheduleGrid loads its own data on mount.
             setIsLoading(false);
@@ -287,6 +294,7 @@ export default function PrepSchedulePage() {
             setAirTightRules(rules);
             setPrepItems(tasks);
         }
+        loadedViews.current.add(viewKey);
         setIsLoading(false);
     };
 
@@ -788,7 +796,8 @@ export default function PrepSchedulePage() {
             : `Assign ${selectedCount} task(s) for: ${targetLabel}?`;
         if (!confirm(confirmMsg)) return;
 
-        setIsLoading(true);
+        // Keep the list on screen while saving; only the button shows progress.
+        setSavingNight(true);
         const tzDate = new Date(`${targetAssignDate}T12:00:00Z`);
         const calculatedTasks = await getDailyPrepTasks(tzDate);
 
@@ -816,13 +825,15 @@ export default function PrepSchedulePage() {
 
 
         const res = await assignNightShiftTasks(tasksPayload, targetAssignDate);
+        setSavingNight(false);
         if (res.success) {
+            // Refresh in the background while the confirmation shows.
+            const refresh = loadDataForTab('night');
             alert(t('PrepSchedule.alert_tasks_assigned'));
-            await loadDataForTab('night');
+            await refresh;
         } else {
             alert(t('PrepSchedule.alert_save_error', { error: res.error ?? '' }));
         }
-        setIsLoading(false);
     };
 
     const handleNightDraftToggle = (id: string, isSelected: boolean) => {
@@ -889,8 +900,8 @@ export default function PrepSchedulePage() {
                             <DatePicker value={targetAssignDate} onChange={setTargetAssignDate} locale={locale as 'es' | 'en'} />
                         )}
                     </div>
-                    <button onClick={handleSaveNightShift} className="btn-primary" style={{ padding: '0.6rem 1.2rem', borderRadius: '12px', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                        <Check size={18} /> {t('PrepSchedule.save_and_assign')}
+                    <button onClick={handleSaveNightShift} disabled={savingNight} className="btn-primary" style={{ padding: '0.6rem 1.2rem', borderRadius: '12px', display: 'flex', gap: '0.5rem', alignItems: 'center', opacity: savingNight ? 0.6 : 1 }}>
+                        <Check size={18} /> {savingNight ? (locale === 'es' ? 'Guardando…' : 'Saving…') : t('PrepSchedule.save_and_assign')}
                     </button>
                 </div>
                 {isLoading ? (
