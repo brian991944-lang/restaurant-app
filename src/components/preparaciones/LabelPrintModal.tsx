@@ -113,6 +113,9 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
         return () => { alive = false; };
     }, [askCooks]);
 
+    // A thawed product's label shows when it came out of the freezer, not when it was made.
+    const madeKey = fridgeOnly ? 'thawed' : 'made';
+
     const fullName = product ? (locale === 'es' ? (product.nameEs || product.name) : product.name) : fallbackName;
     const { main, sub } = useMemo(() => splitLabelName(fullName), [fullName]);
 
@@ -132,7 +135,7 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
             try {
                 const bytes = buildLabelPdf({
                     main, sub, quantity,
-                    madeLabel: t('made'),
+                    madeLabel: t(madeKey),
                     madeValue: `${formatLabelDate(made, locale)} · ${formatLabelTime(made, locale)}`,
                     expiresLabel: t('expires'),
                     expiresValue: formatLabelDate(expires, locale),
@@ -163,7 +166,7 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                 {sub && <div className="fz-label-sub">{sub}</div>}
             </div>
             <div className="fz-label-row">
-                <span>{t('made')}</span>
+                <span>{t(madeKey)}</span>
                 <b>{formatLabelDate(made, locale)} · {formatLabelTime(made, locale)}</b>
             </div>
             <div className="fz-label-exp">

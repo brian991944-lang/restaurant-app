@@ -2179,6 +2179,7 @@
     "freezer": "Congelador",
     "days": "{count, plural, one {# día} other {# días}}",
     "made": "Hecho",
+    "thawed": "Descongelado",
     "expires": "Vence",
     "copies": "Cantidad de etiquetas",
     "skip": "Sin etiqueta",
