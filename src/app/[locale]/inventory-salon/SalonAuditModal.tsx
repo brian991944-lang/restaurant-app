@@ -5,14 +5,16 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ClipboardCheck, History } from 'lucide-react';
 import { getSalonAudits, saveSalonAudit } from '@/app/actions/salonAudit';
 import type { SalonAuditView } from '@/lib/salon/auditTypes';
+import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
+import SalonTabs from './SalonTabs';
 
 /** One drink on the audit sheet: what the app expects to be on the shelf right now. */
 export type SalonAuditItem = {
     ingredientId: string;
     name: string;
     group: string;
-    expectedFront: number;
-    expectedBodega: number;
+    /** Live total (dining room and storage together). */
+    expected: number;
 };
 
 const TZ = 'America/New_York';
@@ -59,36 +61,42 @@ function AuditLines({ audit, onlyDifferences }: { audit: SalonAuditView; onlyDif
     );
 }
 
-export default function SalonAuditModal({ items, onClose, onSaved }: {
+export default function SalonAuditModal({ items, initialTab = 'drinks', onClose, onSaved }: {
     items: SalonAuditItem[];
+    initialTab?: SalonTab;
     onClose: () => void;
     onSaved: () => Promise<void> | void;
 }) {
     const t = useTranslations('SalonAudit');
     const locale = useLocale();
-    const [front, setFront] = useState<Record<string, string>>({});
-    const [bodega, setBodega] = useState<Record<string, string>>({});
+    const [qty, setQty] = useState<Record<string, string>>({});
+    const [tab, setTab] = useState<SalonTab>(initialTab);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [saved, setSaved] = useState<SalonAuditView | null>(null);
     const [history, setHistory] = useState<SalonAuditView[] | null>(null);
     const [historyLoading, setHistoryLoading] = useState(false);
 
-    // A drink is counted once either box has a number; the other box then reads as 0.
+    // One total per item. It is saved whole as Front with Bodega 0: live stock
+    // reads the sum, so nothing is lost.
     const entries = items.map(item => {
-        const f = parseQty(front[item.ingredientId] ?? '');
-        const b = parseQty(bodega[item.ingredientId] ?? '');
-        const touched = f !== undefined || b !== undefined;
-        const invalid = f === null || b === null;
-        const countedFront = f ?? 0;
-        const countedBodega = b ?? 0;
-        const diff = countedFront + countedBodega - (item.expectedFront + item.expectedBodega);
-        return { item, touched, invalid, countedFront, countedBodega, diff };
+        const q = parseQty(qty[item.ingredientId] ?? '');
+        const touched = q !== undefined;
+        const invalid = q === null;
+        const counted = q ?? 0;
+        const diff = counted - item.expected;
+        return { item, touched, invalid, counted, diff };
     });
     const counted = entries.filter(e => e.touched);
     const hasInvalid = counted.some(e => e.invalid);
 
-    const groups = [...new Set(items.map(i => i.group))].sort((a, b) => a.localeCompare(b, 'es'));
+    // Counts typed in either tab are kept when switching, and all are saved together.
+    const tabCounts: Record<SalonTab, number> = {
+        drinks: items.filter(i => salonTabOf(i.group) === 'drinks').length,
+        kitchen: items.filter(i => salonTabOf(i.group) === 'kitchen').length
+    };
+    const groups = [...new Set(items.filter(i => salonTabOf(i.group) === tab).map(i => i.group))]
+        .sort((a, b) => a.localeCompare(b, 'es'));
 
     const handleSave = async () => {
         if (counted.length === 0 || hasInvalid || saving) return;
@@ -96,7 +104,7 @@ export default function SalonAuditModal({ items, onClose, onSaved }: {
         setError(null);
         try {
             const result = await saveSalonAudit(counted.map(e => ({
-                ingredientId: e.item.ingredientId, qtyFront: e.countedFront, qtyBodega: e.countedBodega
+                ingredientId: e.item.ingredientId, qtyFront: e.counted, qtyBodega: 0
             })));
             if (!result.success) {
                 setError(t(`err_${result.code}`));
@@ -133,7 +141,12 @@ export default function SalonAuditModal({ items, onClose, onSaved }: {
         border: `1px solid ${bad ? 'var(--danger)' : 'var(--border)'}`
     });
     const cell = { padding: '0.6rem 0.75rem', fontSize: '1.05rem' };
-    const head = { padding: '0.6rem 0.75rem', fontWeight: 500, fontSize: '0.9rem', color: 'var(--text-secondary)' };
+    // Frozen titles: the sheet scrolls inside its own box and the header row stays on top.
+    const head = {
+        padding: '0.6rem 0.75rem', fontWeight: 500, fontSize: '0.9rem', color: 'var(--text-secondary)',
+        position: 'sticky' as const, top: 0, zIndex: 2, background: 'var(--bg-secondary)',
+        boxShadow: 'inset 0 -1px 0 var(--border)'
+    };
     const buttonBase = {
         display: 'flex', alignItems: 'center', gap: '0.6rem', borderRadius: '8px', padding: '0.8rem 1.3rem',
         minHeight: '52px', fontSize: '1.05rem', fontWeight: 600
@@ -177,51 +190,38 @@ export default function SalonAuditModal({ items, onClose, onSaved }: {
                     <>
                         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1.05rem' }}>{t('hint')}</p>
 
-                        <div style={{ overflowX: 'auto' }}>
+                        <SalonTabs value={tab} onChange={setTab} counts={tabCounts} />
+
+                        <div style={{ overflow: 'auto', maxHeight: '50vh' }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                                 <thead>
-                                    <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                                    <tr>
                                         <th style={{ ...head, textAlign: 'left' }}>{t('colItem')}</th>
                                         <th style={{ ...head, textAlign: 'right' }}>{t('colExpected')}</th>
-                                        <th style={{ ...head, textAlign: 'right' }}>{t('colFront')}</th>
-                                        <th style={{ ...head, textAlign: 'right' }}>{t('colBodega')}</th>
+                                        <th style={{ ...head, textAlign: 'right' }}>{t('colCounted')}</th>
                                         <th style={{ ...head, textAlign: 'right' }}>{t('colDiff')}</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {groups.flatMap(group => [
                                         <tr key={`g-${group}`}>
-                                            <td colSpan={5} style={{ ...cell, paddingTop: '1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>{group}</td>
+                                            <td colSpan={4} style={{ ...cell, paddingTop: '1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>{group}</td>
                                         </tr>,
                                         ...entries.filter(e => e.item.group === group).map(e => {
                                             const id = e.item.ingredientId;
-                                            const f = parseQty(front[id] ?? '');
-                                            const b = parseQty(bodega[id] ?? '');
+                                            const q = parseQty(qty[id] ?? '');
                                             return (
                                                 <tr key={id} style={{ borderBottom: '1px solid var(--border)' }}>
                                                     <td style={{ ...cell, color: 'var(--text-primary)' }}>{e.item.name}</td>
                                                     <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                                        <strong style={{ color: 'var(--text-primary)' }}>{e.item.expectedFront + e.item.expectedBodega}</strong>
-                                                        {e.item.expectedBodega !== 0 && (
-                                                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                                                                {' '}{t('expectedSplit', { front: e.item.expectedFront, bodega: e.item.expectedBodega })}
-                                                            </span>
-                                                        )}
+                                                        <strong style={{ color: 'var(--text-primary)' }}>{e.item.expected}</strong>
                                                     </td>
                                                     <td style={{ ...cell, textAlign: 'right' }}>
                                                         <input
-                                                            type="text" inputMode="numeric" value={front[id] ?? ''} disabled={saving}
-                                                            aria-label={`${e.item.name} — ${t('colFront')}`}
-                                                            onChange={ev => setFront(prev => ({ ...prev, [id]: ev.target.value }))}
-                                                            style={inputStyle(f === null)}
-                                                        />
-                                                    </td>
-                                                    <td style={{ ...cell, textAlign: 'right' }}>
-                                                        <input
-                                                            type="text" inputMode="numeric" value={bodega[id] ?? ''} disabled={saving}
-                                                            aria-label={`${e.item.name} — ${t('colBodega')}`}
-                                                            onChange={ev => setBodega(prev => ({ ...prev, [id]: ev.target.value }))}
-                                                            style={inputStyle(b === null)}
+                                                            type="text" inputMode="numeric" value={qty[id] ?? ''} disabled={saving}
+                                                            aria-label={`${e.item.name} — ${t('colCounted')}`}
+                                                            onChange={ev => setQty(prev => ({ ...prev, [id]: ev.target.value }))}
+                                                            style={inputStyle(q === null)}
                                                         />
                                                     </td>
                                                     <td style={{ ...cell, textAlign: 'right', fontWeight: 600, color: e.touched && !e.invalid ? diffColor(e.diff) : 'var(--text-secondary)' }}>

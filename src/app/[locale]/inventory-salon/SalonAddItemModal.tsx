@@ -21,22 +21,21 @@ export default function SalonAddItemModal({ groups, onClose, onSaved }: {
     const t = useTranslations('SalonItems');
     const [name, setName] = useState('');
     const [group, setGroup] = useState(groups[0] ?? '');
-    const [front, setFront] = useState('');
-    const [bodega, setBodega] = useState('');
+    const [qtyRaw, setQtyRaw] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [added, setAdded] = useState<string[]>([]);
 
-    const qtyFront = parseQty(front);
-    const qtyBodega = parseQty(bodega);
-    const canSave = name.trim() !== '' && group.trim() !== '' && qtyFront !== null && qtyBodega !== null && !saving;
+    // One total per item, stored as Front with Bodega 0.
+    const qty = parseQty(qtyRaw);
+    const canSave = name.trim() !== '' && group.trim() !== '' && qty !== null && !saving;
 
     const handleSave = async () => {
-        if (!canSave || qtyFront === null || qtyBodega === null) return;
+        if (!canSave || qty === null) return;
         setSaving(true);
         setError(null);
         try {
-            const result = await createSalonItem({ name, salonGroup: group, qtyFront, qtyBodega });
+            const result = await createSalonItem({ name, salonGroup: group, qtyFront: qty, qtyBodega: 0 });
             if (!result.success) {
                 setError(t(`err_${result.code}`));
                 return;
@@ -44,8 +43,7 @@ export default function SalonAddItemModal({ groups, onClose, onSaved }: {
             // Stay open with the group kept: supplies are usually added a few at a time.
             setAdded(prev => [...prev, name.trim()]);
             setName('');
-            setFront('');
-            setBodega('');
+            setQtyRaw('');
             await onSaved();
         } catch {
             setError(t('err_FAILED'));
@@ -98,20 +96,13 @@ export default function SalonAddItemModal({ groups, onClose, onSaved }: {
                         {groups.map(g => <option key={g} value={g} />)}
                     </datalist>
                 </label>
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                    <label style={{ ...label, flex: 1, minWidth: '8rem' }}>
-                        {t('front')}
-                        <input type="text" inputMode="numeric" value={front} placeholder="0" disabled={saving} onChange={e => setFront(e.target.value)}
-                            style={{ ...input, borderColor: qtyFront === null ? 'var(--danger)' : 'var(--border)' }} />
-                    </label>
-                    <label style={{ ...label, flex: 1, minWidth: '8rem' }}>
-                        {t('bodega')}
-                        <input type="text" inputMode="numeric" value={bodega} placeholder="0" disabled={saving} onChange={e => setBodega(e.target.value)}
-                            style={{ ...input, borderColor: qtyBodega === null ? 'var(--danger)' : 'var(--border)' }} />
-                    </label>
-                </div>
+                <label style={label}>
+                    {t('qty')}
+                    <input type="text" inputMode="numeric" value={qtyRaw} placeholder="0" disabled={saving} onChange={e => setQtyRaw(e.target.value)}
+                        style={{ ...input, borderColor: qty === null ? 'var(--danger)' : 'var(--border)' }} />
+                </label>
 
-                {(qtyFront === null || qtyBodega === null) && <p style={{ margin: 0, color: 'var(--danger)', fontSize: '1rem' }}>{t('err_BAD_QTY')}</p>}
+                {qty === null && <p style={{ margin: 0, color: 'var(--danger)', fontSize: '1rem' }}>{t('err_BAD_QTY')}</p>}
                 {error && <p style={{ margin: 0, color: 'var(--danger)', fontSize: '1rem' }}>{error}</p>}
                 {added.length > 0 && (
                     <p style={{ margin: 0, color: 'var(--success)', fontSize: '1rem' }}>{t('added', { names: added.join(', ') })}</p>

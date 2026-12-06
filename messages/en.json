@@ -2076,9 +2076,13 @@
     "countedOn": "Counted: {date}",
     "noCount": "No count yet",
     "countedAtLabel": "Counted at",
-    "countedAtHint": "Changing Bodega or Front saves a new count at this time; Toast sales are subtracted from then on.",
+    "countedAtHint": "Changing the quantity saves a new count at this time; Toast sales are subtracted from then on.",
     "errCountTime": "The count time is invalid or in the future.",
-    "errCountToast": "Couldn't read Toast for the count's day. Nothing was saved; try again."
+    "errCountToast": "Couldn't read Toast for the count's day. Nothing was saved; try again.",
+    "tabDrinks": "Drinks",
+    "tabKitchen": "Kitchen items",
+    "tabEmpty": "No products in this tab.",
+    "colQty": "Quantity"
   },
   "SalonItems": {
     "button": "Add product",
@@ -2098,12 +2102,13 @@
     "err_BAD_GROUP": "Enter a category (40 characters at most).",
     "err_BAD_QTY": "Quantities must be whole numbers, not negative.",
     "err_DUPLICATE": "A product or ingredient with that name already exists.",
-    "err_FAILED": "Couldn't add the product. Try again."
+    "err_FAILED": "Couldn't add the product. Try again.",
+    "qty": "Quantity"
   },
   "SalonAudit": {
     "button": "Audit inventory",
     "title": "Inventory audit",
-    "hint": "Count what is in the dining room and type it in. Leave blank anything you are not counting; if you fill only one box, the other counts as 0. Saving makes what you counted the new count.",
+    "hint": "Count everything there is of each product (dining room and storage together) and type the total. Leave blank anything you are not counting. Saving makes what you counted the new count.",
     "colItem": "Product",
     "colExpected": "Expected",
     "colFront": "Front",
@@ -2127,7 +2132,8 @@
     "err_EMPTY": "No products were counted.",
     "err_BAD_QTY": "Quantities must be whole numbers, not negative.",
     "err_COUNT_TOAST": "Couldn't read Toast right now. Nothing was saved; try again.",
-    "err_FAILED": "Couldn't save the audit. Try again."
+    "err_FAILED": "Couldn't save the audit. Try again.",
+    "colCounted": "Counted"
   },
   "Reviews": {
     "day_title": "Today's reviews ({count})",

@@ -2076,9 +2076,13 @@
     "countedOn": "Conteo: {date}",
     "noCount": "Sin conteo",
     "countedAtLabel": "Contado a las",
-    "countedAtHint": "Si cambias Bodega o Front se guarda un conteo nuevo a esta hora; desde ahí se restan las ventas de Toast.",
+    "countedAtHint": "Si cambias la cantidad se guarda un conteo nuevo a esta hora; desde ahí se restan las ventas de Toast.",
     "errCountTime": "La hora del conteo no es válida o está en el futuro.",
-    "errCountToast": "No se pudo leer Toast para el día del conteo. No se guardó nada; intenta de nuevo."
+    "errCountToast": "No se pudo leer Toast para el día del conteo. No se guardó nada; intenta de nuevo.",
+    "tabDrinks": "Bebidas",
+    "tabKitchen": "Artículos de cocina",
+    "tabEmpty": "No hay productos en esta pestaña.",
+    "colQty": "Cantidad"
   },
   "SalonItems": {
     "button": "Agregar producto",
@@ -2098,12 +2102,13 @@
     "err_BAD_GROUP": "Escribe una categoría (máximo 40 caracteres).",
     "err_BAD_QTY": "Las cantidades deben ser números enteros, sin negativos.",
     "err_DUPLICATE": "Ya existe un producto o ingrediente con ese nombre.",
-    "err_FAILED": "No se pudo agregar el producto. Intenta de nuevo."
+    "err_FAILED": "No se pudo agregar el producto. Intenta de nuevo.",
+    "qty": "Cantidad"
   },
   "SalonAudit": {
     "button": "Auditar inventario",
     "title": "Auditoría de inventario",
-    "hint": "Cuenta lo que hay en el salón y escríbelo. Deja en blanco lo que no vayas a contar; si llenas solo una casilla, la otra cuenta como 0. Al guardar, lo contado pasa a ser el nuevo conteo.",
+    "hint": "Cuenta todo lo que hay de cada producto (salón y bodega juntos) y escribe el total. Deja en blanco lo que no vayas a contar. Al guardar, lo contado pasa a ser el nuevo conteo.",
     "colItem": "Producto",
     "colExpected": "Esperado",
     "colFront": "Front",
@@ -2127,7 +2132,8 @@
     "err_EMPTY": "No hay productos contados.",
     "err_BAD_QTY": "Las cantidades deben ser números enteros, sin negativos.",
     "err_COUNT_TOAST": "No se pudo leer Toast en este momento. No se guardó nada; intenta de nuevo.",
-    "err_FAILED": "No se pudo guardar la auditoría. Intenta de nuevo."
+    "err_FAILED": "No se pudo guardar la auditoría. Intenta de nuevo.",
+    "colCounted": "Contado"
   },
   "Reviews": {
     "day_title": "Reseñas del día ({count})",

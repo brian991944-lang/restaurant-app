@@ -11,6 +11,8 @@ import {
 } from '@/app/actions/inventory';
 import SalonAuditModal from './SalonAuditModal';
 import SalonAddItemModal from './SalonAddItemModal';
+import SalonTabs from './SalonTabs';
+import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
 
 type CloverResult = Awaited<ReturnType<typeof fetchCloverItemsForSalon>>;
 type CloverItem = CloverResult['items'][number];
@@ -25,15 +27,14 @@ const NO_GROUP = 'Sin grupo';
 interface Draft {
     name: string;
     salonGroup: string;
-    qtyBodega: string;
-    qtyFront: string;
+    /** One total per item: dining room and storage together. */
+    qty: string;
     priceDollars: string;
     autoManage: boolean;
     /** When the count was taken (New York, datetime-local format). */
     countedAt: string;
-    /** The live figures the form opened with: changing either one records a new count. */
-    baseBodega: number;
-    baseFront: number;
+    /** The live total the form opened with: changing it records a new count. */
+    baseQty: number;
 }
 
 // Clover sends prices as integer cents; every price on this page goes through here.
@@ -146,6 +147,39 @@ function CountLine({ countedAt }: { countedAt: string | null }) {
 /** A stock figure: red when negative. */
 const stockColor = (value: number) =>
     value < 0 ? 'var(--danger)' : undefined;
+
+/**
+ * The table scrolls inside its own box so the column titles can stay frozen
+ * at the top, like a spreadsheet's first row.
+ */
+const tableBoxStyle: React.CSSProperties = { padding: '0', overflow: 'auto', maxHeight: '70vh' };
+
+/** Frozen header cell: solid background, and the bottom line drawn as a shadow so it scrolls with it. */
+const stickyHead: React.CSSProperties = {
+    position: 'sticky', top: 0, zIndex: 2,
+    background: 'var(--bg-secondary)',
+    boxShadow: 'inset 0 -1px 0 var(--border)'
+};
+
+/** Rows bucketed by salonGroup for one tab; a missing stock row falls into "Sin grupo". */
+function groupRows(rows: SalonRow[], tab: SalonTab) {
+    const grouped = new Map<string, SalonRow[]>();
+    for (const row of rows) {
+        const key = row.salonStock?.salonGroup || NO_GROUP;
+        if (salonTabOf(key === NO_GROUP ? '' : key) !== tab) continue;
+        const bucket = grouped.get(key);
+        if (bucket) bucket.push(row);
+        else grouped.set(key, [row]);
+    }
+    const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b, 'es'));
+    return { grouped, groupNames };
+}
+
+/** How many items each tab holds. */
+const tabCounts = (rows: SalonRow[]): Record<SalonTab, number> => ({
+    drinks: rows.filter(r => salonTabOf(r.salonStock?.salonGroup) === 'drinks').length,
+    kitchen: rows.filter(r => salonTabOf(r.salonStock?.salonGroup) === 'kitchen').length
+});
 
 // Tap-target sized for tablet use.
 const inputStyle: React.CSSProperties = {
@@ -382,6 +416,7 @@ function AdminSalonView() {
     const tAudit = useTranslations('SalonAudit');
     const [isAddItemOpen, setIsAddItemOpen] = useState(false);
     const tItems = useTranslations('SalonItems');
+    const [tab, setTab] = useState<SalonTab>('drinks');
 
     const [isSyncConfirmOpen, setIsSyncConfirmOpen] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
@@ -461,11 +496,10 @@ function AdminSalonView() {
 
     const startEdit = (row: SalonRow) => {
         const stock = row.salonStock;
-        // The form opens on the live figures (never below 0, the inputs' floor);
-        // leaving them as they are keeps the stored count untouched.
+        // The form opens on the live total (never below 0, the input's floor);
+        // leaving it as it is keeps the stored count untouched.
         const shown = shownStock(row);
-        const baseBodega = Math.max(0, shown?.bodega ?? 0);
-        const baseFront = Math.max(0, shown?.front ?? 0);
+        const baseQty = Math.max(0, shown?.total ?? 0);
         setEditingId(row.id);
         setEditError(null);
         setDraft({
@@ -473,13 +507,11 @@ function AdminSalonView() {
             // Blank rather than "Sin grupo": that label is a display placeholder,
             // not a value to write back to the database.
             salonGroup: stock?.salonGroup ?? '',
-            qtyBodega: String(baseBodega),
-            qtyFront: String(baseFront),
+            qty: String(baseQty),
             priceDollars: ((stock?.salePrice ?? 0) / 100).toFixed(2),
             autoManage: stock?.autoManage ?? true,
             countedAt: nyNowLocal(),
-            baseBodega,
-            baseFront
+            baseQty
         });
     };
 
@@ -498,23 +530,16 @@ function AdminSalonView() {
             return;
         }
 
-        const counts: [string, string][] = [
-            ['Bodega', draft.qtyBodega],
-            ['Front', draft.qtyFront]
-        ];
-        const parsed: Record<string, number> = {};
-        for (const [label, raw] of counts) {
-            const value = Number(raw);
-            if (raw.trim() === '' || !Number.isFinite(value)) {
-                setEditError(`El valor de ${label} no es un número válido.`);
-                return;
-            }
-            if (value < 0) {
-                setEditError(`El valor de ${label} no puede ser negativo.`);
-                return;
-            }
-            parsed[label] = Math.round(value);
+        const qtyValue = Number(draft.qty);
+        if (draft.qty.trim() === '' || !Number.isFinite(qtyValue)) {
+            setEditError('La cantidad no es un número válido.');
+            return;
         }
+        if (qtyValue < 0) {
+            setEditError('La cantidad no puede ser negativa.');
+            return;
+        }
+        const qty = Math.round(qtyValue);
 
         const dollars = Number(draft.priceDollars.replace(/\$/g, '').trim());
         if (!Number.isFinite(dollars) || dollars < 0) {
@@ -522,16 +547,17 @@ function AdminSalonView() {
             return;
         }
 
-        // Bodega or Front changed from the live figures → a new count at the
-        // time given; otherwise the stored count and its time stay as they are.
-        const isCount = parsed['Bodega'] !== draft.baseBodega || parsed['Front'] !== draft.baseFront;
+        // The total changed from the live figure → a new count at the time
+        // given, stored whole in qtyFront with qtyBodega 0 (live stock reads
+        // the sum, so nothing is lost); otherwise the stored count stays.
+        const isCount = qty !== draft.baseQty;
 
         setIsSaving(true);
         setEditError(null);
         try {
             const result = await updateSalonStock(editingId, {
                 name,
-                ...(isCount ? { qtyBodega: parsed['Bodega'], qtyFront: parsed['Front'], countedAt: draft.countedAt } : {}),
+                ...(isCount ? { qtyFront: qty, qtyBodega: 0, countedAt: draft.countedAt } : {}),
                 salePrice: Math.round(dollars * 100),
                 autoManage: draft.autoManage,
                 // Omitted when blank so the column default stands rather than
@@ -593,16 +619,9 @@ function AdminSalonView() {
     const drinks = (clover?.items ?? []).filter(i => i.categoryName === 'Drinks');
     const linkedIds = new Set(clover?.alreadyLinked ?? []);
 
-    // Rows bucketed by salonGroup; a missing stock row falls into "Sin grupo".
-    const grouped = new Map<string, SalonRow[]>();
-    for (const row of salonRows) {
-        const key = row.salonStock?.salonGroup || NO_GROUP;
-        const bucket = grouped.get(key);
-        if (bucket) bucket.push(row);
-        else grouped.set(key, [row]);
-    }
-    const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b, 'es'));
-    const columnCount = isAdmin ? 8 : 7;
+    const { grouped, groupNames } = groupRows(salonRows, tab);
+    const counts = tabCounts(salonRows);
+    const columnCount = isAdmin ? 6 : 5;
 
     // Hidden while the restaurant runs on Toast. Flip to true to bring the
     // "Importar desde Clover" and "Sincronizar con Clover" buttons back; the
@@ -866,19 +885,25 @@ function AdminSalonView() {
                 )}
 
                 {!isLoadingSalon && !salonError && salonRows.length > 0 && (
-                    <div className="glass-panel" style={{ padding: '0', overflowX: 'auto' }}>
-                        <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '840px' }}>
+                    <SalonTabs value={tab} onChange={setTab} counts={counts} />
+                )}
+
+                {!isLoadingSalon && !salonError && salonRows.length > 0 && groupNames.length === 0 && (
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', margin: 0 }}>{t('tabEmpty')}</p>
+                )}
+
+                {!isLoadingSalon && !salonError && groupNames.length > 0 && (
+                    <div className="glass-panel" style={tableBoxStyle}>
+                        <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '720px' }}>
                             <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
-                                    <th style={headStyle} />
-                                    <th style={headStyle}>Nombre</th>
-                                    <th style={{ ...headStyle, textAlign: 'center' }}>Bodega</th>
-                                    <th style={{ ...headStyle, textAlign: 'center' }}>Front</th>
-                                    <th style={{ ...headStyle, textAlign: 'center' }}>Total</th>
-                                    <th style={{ ...headStyle, textAlign: 'center' }}>{t('colSold')}</th>
-                                    <th style={{ ...headStyle, textAlign: 'right' }}>Precio</th>
-                                    <th style={{ ...headStyle, textAlign: 'center' }}>Stock</th>
-                                    {isAdmin && <th style={{ ...headStyle, textAlign: 'right' }}>Acciones</th>}
+                                <tr style={{ color: 'var(--text-secondary)' }}>
+                                    <th style={{ ...headStyle, ...stickyHead }} />
+                                    <th style={{ ...headStyle, ...stickyHead }}>Nombre</th>
+                                    <th style={{ ...headStyle, ...stickyHead, textAlign: 'center' }}>{t('colQty')}</th>
+                                    <th style={{ ...headStyle, ...stickyHead, textAlign: 'center' }}>{t('colSold')}</th>
+                                    <th style={{ ...headStyle, ...stickyHead, textAlign: 'right' }}>Precio</th>
+                                    <th style={{ ...headStyle, ...stickyHead, textAlign: 'center' }}>Stock</th>
+                                    {isAdmin && <th style={{ ...headStyle, ...stickyHead, textAlign: 'right' }}>Acciones</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -932,21 +957,12 @@ function AdminSalonView() {
                                                                                 ))}
                                                                             </select>
                                                                         </Field>
-                                                                        <Field label="Bodega">
+                                                                        <Field label={t('colQty')}>
                                                                             <input
                                                                                 type="number"
                                                                                 min={0}
-                                                                                value={draft.qtyBodega}
-                                                                                onChange={e => setDraft({ ...draft, qtyBodega: e.target.value })}
-                                                                                style={inputStyle}
-                                                                            />
-                                                                        </Field>
-                                                                        <Field label="Front">
-                                                                            <input
-                                                                                type="number"
-                                                                                min={0}
-                                                                                value={draft.qtyFront}
-                                                                                onChange={e => setDraft({ ...draft, qtyFront: e.target.value })}
+                                                                                value={draft.qty}
+                                                                                onChange={e => setDraft({ ...draft, qty: e.target.value })}
                                                                                 style={inputStyle}
                                                                             />
                                                                         </Field>
@@ -1041,9 +1057,7 @@ function AdminSalonView() {
                                                             )}
                                                             {shown && <CountLine countedAt={shown.countedAt} />}
                                                         </td>
-                                                        <td style={{ ...cellStyle, textAlign: 'center', color: shown ? stockColor(shown.bodega) : undefined }}>{num(shown?.bodega)}</td>
-                                                        <td style={{ ...cellStyle, textAlign: 'center', color: shown ? stockColor(shown.front) : undefined }}>{num(shown?.front)}</td>
-                                                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
+                                                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, fontSize: '1.2rem', color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
                                                         <td style={{ ...cellStyle, textAlign: 'center', color: 'var(--text-secondary)' }}>{shown?.tracked ? shown.sold : '—'}</td>
                                                         <td style={{ ...cellStyle, textAlign: 'right' }}>{money(stock?.salePrice)}</td>
                                                         <td style={{ ...cellStyle, textAlign: 'center' }}>
@@ -1126,11 +1140,11 @@ function AdminSalonView() {
                                 ingredientId: row.id,
                                 name: row.name,
                                 group: row.salonStock?.salonGroup || NO_GROUP,
-                                expectedFront: shown.front,
-                                expectedBodega: shown.bodega
+                                expected: shown.total
                             }]
                             : [];
                     })}
+                    initialTab={tab}
                     onClose={() => setIsAuditOpen(false)}
                     onSaved={() => loadSalon(true)}
                 />
@@ -1232,15 +1246,9 @@ function AdminSalonView() {
  */
 function WorkerSalonTable() {
     const { rows, salesUpdatedAt, isLoading, error } = useSalonLive();
-
-    const grouped = new Map<string, SalonRow[]>();
-    for (const row of rows) {
-        const key = row.salonStock?.salonGroup || NO_GROUP;
-        const bucket = grouped.get(key);
-        if (bucket) bucket.push(row);
-        else grouped.set(key, [row]);
-    }
-    const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b, 'es'));
+    const t = useTranslations('SalonLive');
+    const [tab, setTab] = useState<SalonTab>('drinks');
+    const { grouped, groupNames } = groupRows(rows, tab);
 
     const cellStyle = { padding: '1rem 1.25rem', fontSize: '1.05rem' };
     const headStyle = { padding: '1rem 1.25rem', fontWeight: 500, fontSize: '0.95rem' };
@@ -1272,15 +1280,21 @@ function WorkerSalonTable() {
             )}
 
             {!isLoading && !error && rows.length > 0 && (
-                <div className="glass-panel" style={{ padding: '0', overflowX: 'auto' }}>
-                    <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '520px' }}>
+                <SalonTabs value={tab} onChange={setTab} counts={tabCounts(rows)} />
+            )}
+
+            {!isLoading && !error && rows.length > 0 && groupNames.length === 0 && (
+                <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', margin: 0 }}>{t('tabEmpty')}</p>
+            )}
+
+            {!isLoading && !error && groupNames.length > 0 && (
+                <div className="glass-panel" style={tableBoxStyle}>
+                    <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', minWidth: '420px' }}>
                         <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
-                                <th style={headStyle} />
-                                <th style={headStyle}>Nombre</th>
-                                <th style={{ ...headStyle, textAlign: 'center' }}>Bodega</th>
-                                <th style={{ ...headStyle, textAlign: 'center' }}>Front</th>
-                                <th style={{ ...headStyle, textAlign: 'center' }}>Total</th>
+                            <tr style={{ color: 'var(--text-secondary)' }}>
+                                <th style={{ ...headStyle, ...stickyHead }} />
+                                <th style={{ ...headStyle, ...stickyHead }}>Nombre</th>
+                                <th style={{ ...headStyle, ...stickyHead, textAlign: 'center' }}>{t('colQty')}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1292,7 +1306,6 @@ function WorkerSalonTable() {
                                     <Fragment key={groupName}>
                                         {groupRows.map((row, index) => {
                                             const shown = shownStock(row);
-                                            const frontColor = shown ? stockColor(shown.front) : undefined;
                                             return (
                                                 <tr key={row.id} style={{ borderBottom: '1px solid var(--border)' }}>
                                                     {index === 0 && <td rowSpan={groupRows.length} style={groupCellStyle}>{groupName}</td>}
@@ -1300,9 +1313,7 @@ function WorkerSalonTable() {
                                                         {row.name}
                                                         {shown && <CountLine countedAt={shown.countedAt} />}
                                                     </td>
-                                                    <td style={{ ...cellStyle, textAlign: 'center', color: shown ? stockColor(shown.bodega) : undefined }}>{num(shown?.bodega)}</td>
-                                                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: frontColor ? 700 : undefined, color: frontColor }}>{num(shown?.front)}</td>
-                                                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
+                                                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, fontSize: '1.2rem', color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
                                                 </tr>
                                             );
                                         })}
