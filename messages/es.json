@@ -2133,7 +2133,18 @@
     "err_BAD_QTY": "Las cantidades deben ser números enteros, sin negativos.",
     "err_COUNT_TOAST": "No se pudo leer Toast en este momento. No se guardó nada; intenta de nuevo.",
     "err_FAILED": "No se pudo guardar la auditoría. Intenta de nuevo.",
-    "colCounted": "Contado"
+    "colCounted": "Contado",
+    "shareWhatsApp": "Compartir por WhatsApp",
+    "shareTitleDrinks": "Auditoría de bebidas",
+    "shareTitleKitchen": "Auditoría de artículos de cocina",
+    "shareTitleAll": "Auditoría del salón",
+    "shareMissing": "Faltan:",
+    "shareExtra": "Sobran:",
+    "shareExact": "Exactos: {names}",
+    "shareLine": "{name}: esperado {expected}, contado {counted} ({diff})",
+    "shareTotal": "Total: faltan {missing} · sobran {extra}",
+    "summaryMissing": "Faltan {count}",
+    "summaryExtra": "Sobran {count}"
   },
   "Reviews": {
     "day_title": "Reseñas del día ({count})",
@@ -2212,5 +2223,23 @@
     "freezer_days_label": "Días en congelador",
     "over_limit": "Más de {max} días en nevera supera el límite sanitario para comida lista para servir.",
     "save_failed": "No se pudo guardar."
+  },
+  "SalonDelivery": {
+    "button": "Registrar entrada",
+    "title": "Registrar entrada",
+    "hint": "Escribe lo que llegó y se guardó (por ejemplo, cajas compradas hoy). Se suma al stock actual sin hacer un conteo nuevo, así la próxima auditoría lo espera.",
+    "colItem": "Producto",
+    "colNow": "Ahora",
+    "colArrived": "Llegó",
+    "colAfter": "Queda",
+    "save": "Guardar entrada",
+    "saving": "Guardando…",
+    "saved": "Entrada guardada:",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "err_NOT_ADMIN": "Inicia sesión como gerencia para registrar una entrada.",
+    "err_EMPTY": "No escribiste ninguna cantidad.",
+    "err_BAD_QTY": "Las cantidades deben ser números enteros mayores que 0.",
+    "err_FAILED": "No se pudo guardar la entrada. Intenta de nuevo."
   }
 }

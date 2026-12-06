@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ClipboardCheck, History } from 'lucide-react';
+import { ClipboardCheck, History, Share2 } from 'lucide-react';
 import { getSalonAudits, saveSalonAudit } from '@/app/actions/salonAudit';
 import type { SalonAuditView } from '@/lib/salon/auditTypes';
 import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
@@ -36,15 +36,90 @@ function parseQty(raw: string): number | null | undefined {
 const lineDiff = (l: SalonAuditView['lines'][number]) =>
     l.countedFront + l.countedBodega - (l.expectedFront + l.expectedBodega);
 
-/** Expected vs. counted for one saved audit. */
+/** Missing first (largest shortage on top), then extra, then exact; by name within each. */
+const byDifference = (a: SalonAuditView['lines'][number], b: SalonAuditView['lines'][number]) => {
+    const da = lineDiff(a), db = lineDiff(b);
+    const rank = (d: number) => (d < 0 ? 0 : d > 0 ? 1 : 2);
+    return rank(da) - rank(db) || (da < 0 ? da - db : db - da) || a.name.localeCompare(b.name, 'es');
+};
+
+/** Units missing and units extra across an audit. */
+const auditTotals = (audit: SalonAuditView) => audit.lines.reduce(
+    (acc, l) => {
+        const d = lineDiff(l);
+        if (d < 0) acc.missing += -d;
+        else acc.extra += d;
+        return acc;
+    },
+    { missing: 0, extra: 0 }
+);
+
+/**
+ * The audit as plain text for WhatsApp: what is missing, what is extra, what
+ * matched, and the totals. The title says drinks or kitchen items when the
+ * audit holds only one kind.
+ */
+function useAuditText(groupOf: (ingredientId: string) => string | undefined) {
+    const t = useTranslations('SalonAudit');
+    const locale = useLocale();
+    return (audit: SalonAuditView) => {
+        const tabs = new Set(audit.lines.map(l => salonTabOf(groupOf(l.ingredientId))));
+        const title = tabs.size === 1
+            ? (tabs.has('drinks') ? t('shareTitleDrinks') : t('shareTitleKitchen'))
+            : t('shareTitleAll');
+        const lines = [...audit.lines].sort(byDifference);
+        const line = (l: SalonAuditView['lines'][number]) => `- ${t('shareLine', {
+            name: l.name,
+            expected: l.expectedFront + l.expectedBodega,
+            counted: l.countedFront + l.countedBodega,
+            diff: signed(lineDiff(l))
+        })}`;
+        const missing = lines.filter(l => lineDiff(l) < 0);
+        const extra = lines.filter(l => lineDiff(l) > 0);
+        const exact = lines.filter(l => lineDiff(l) === 0);
+        const totals = auditTotals(audit);
+        const out = [`*${title}* · ${formatWhen(audit.auditedAt, locale)}`];
+        if (missing.length) out.push('', t('shareMissing'), ...missing.map(line));
+        if (extra.length) out.push('', t('shareExtra'), ...extra.map(line));
+        if (exact.length) out.push('', t('shareExact', { names: exact.map(l => l.name).join(', ') }));
+        out.push('', t('shareTotal', { missing: totals.missing, extra: totals.extra }));
+        return out.join('\n');
+    };
+}
+
+/** Opens WhatsApp with the audit text ready to send to any chat. */
+function ShareButton({ text }: { text: string }) {
+    const t = useTranslations('SalonAudit');
+    return (
+        <button
+            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener')}
+            style={{
+                display: 'flex', alignItems: 'center', gap: '0.6rem', borderRadius: '8px', padding: '0.8rem 1.3rem',
+                minHeight: '52px', fontSize: '1.05rem', fontWeight: 600, cursor: 'pointer', color: '#fff',
+                background: '#25D366', border: '1px solid #1ebe5b'
+            }}
+        >
+            <Share2 size={20} />
+            {t('shareWhatsApp')}
+        </button>
+    );
+}
+
+/** Expected vs. counted for one saved audit, missing first, with the totals on top. */
 function AuditLines({ audit, onlyDifferences }: { audit: SalonAuditView; onlyDifferences?: boolean }) {
     const t = useTranslations('SalonAudit');
-    const lines = onlyDifferences ? audit.lines.filter(l => lineDiff(l) !== 0) : audit.lines;
+    const lines = (onlyDifferences ? audit.lines.filter(l => lineDiff(l) !== 0) : audit.lines).slice().sort(byDifference);
+    const totals = auditTotals(audit);
     if (lines.length === 0) {
         return <p style={{ margin: 0, color: 'var(--success)', fontSize: '1rem' }}>{t('noDifferences')}</p>;
     }
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <p style={{ margin: '0 0 0.4rem 0', fontSize: '1.05rem', fontWeight: 600 }}>
+                <span style={{ color: totals.missing ? 'var(--danger)' : 'var(--success)' }}>{t('summaryMissing', { count: totals.missing })}</span>
+                {' · '}
+                <span style={{ color: totals.extra ? 'var(--warning)' : 'var(--success)' }}>{t('summaryExtra', { count: totals.extra })}</span>
+            </p>
             {lines.map(l => {
                 const d = lineDiff(l);
                 return (
@@ -69,6 +144,8 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
 }) {
     const t = useTranslations('SalonAudit');
     const locale = useLocale();
+    const groupById = new Map(items.map(i => [i.ingredientId, i.group]));
+    const auditText = useAuditText(id => groupById.get(id));
     const [qty, setQty] = useState<Record<string, string>>({});
     const [tab, setTab] = useState<SalonTab>(initialTab);
     const [saving, setSaving] = useState(false);
@@ -182,7 +259,8 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
                             {t('savedTitle', { count: saved.lines.length })}
                         </p>
                         <AuditLines audit={saved} />
-                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <ShareButton text={auditText(saved)} />
                             <button onClick={onClose} className="btn-primary" style={buttonBase}>{t('close')}</button>
                         </div>
                     </>
@@ -277,6 +355,9 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
                                     </span>
                                 </div>
                                 <AuditLines audit={a} onlyDifferences />
+                                <div style={{ alignSelf: 'flex-start' }}>
+                                    <ShareButton text={auditText(a)} />
+                                </div>
                             </div>
                         );
                     })}

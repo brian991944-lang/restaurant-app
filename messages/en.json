@@ -2133,7 +2133,18 @@
     "err_BAD_QTY": "Quantities must be whole numbers, not negative.",
     "err_COUNT_TOAST": "Couldn't read Toast right now. Nothing was saved; try again.",
     "err_FAILED": "Couldn't save the audit. Try again.",
-    "colCounted": "Counted"
+    "colCounted": "Counted",
+    "shareWhatsApp": "Share on WhatsApp",
+    "shareTitleDrinks": "Drinks audit",
+    "shareTitleKitchen": "Kitchen items audit",
+    "shareTitleAll": "Dining room audit",
+    "shareMissing": "Missing:",
+    "shareExtra": "Extra:",
+    "shareExact": "Exact: {names}",
+    "shareLine": "{name}: expected {expected}, counted {counted} ({diff})",
+    "shareTotal": "Total: {missing} missing · {extra} extra",
+    "summaryMissing": "{count} missing",
+    "summaryExtra": "{count} extra"
   },
   "Reviews": {
     "day_title": "Today's reviews ({count})",
@@ -2212,5 +2223,23 @@
     "freezer_days_label": "Days in the freezer",
     "over_limit": "More than {max} days in the fridge is over the health-code limit for ready-to-eat food.",
     "save_failed": "Could not save."
+  },
+  "SalonDelivery": {
+    "button": "Record delivery",
+    "title": "Record delivery",
+    "hint": "Type what arrived and was put away (for example, cases bought today). It is added to the current stock without a new count, so the next audit expects it.",
+    "colItem": "Product",
+    "colNow": "Now",
+    "colArrived": "Arrived",
+    "colAfter": "After",
+    "save": "Save delivery",
+    "saving": "Saving…",
+    "saved": "Delivery saved:",
+    "cancel": "Cancel",
+    "close": "Close",
+    "err_NOT_ADMIN": "Sign in as management to record a delivery.",
+    "err_EMPTY": "You did not enter any quantity.",
+    "err_BAD_QTY": "Quantities must be whole numbers greater than 0.",
+    "err_FAILED": "Couldn't save the delivery. Try again."
   }
 }

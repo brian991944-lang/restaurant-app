@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChevronDown, ChevronRight, ClipboardCheck, Download, RefreshCw, Package, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardCheck, Download, RefreshCw, Package, PackagePlus, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import { useAdmin } from '@/components/AdminContext';
 import { fetchCloverItemsForSalon, importSalonDrinksFromClover, pushSalonItemToClover, syncSalonFromClover } from '@/app/actions/clover';
 import {
@@ -12,6 +12,7 @@ import {
 import SalonAuditModal from './SalonAuditModal';
 import SalonAddItemModal from './SalonAddItemModal';
 import SalonTabs from './SalonTabs';
+import SalonDeliveryModal from './SalonDeliveryModal';
 import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
 
 type CloverResult = Awaited<ReturnType<typeof fetchCloverItemsForSalon>>;
@@ -417,6 +418,8 @@ function AdminSalonView() {
     const [isAddItemOpen, setIsAddItemOpen] = useState(false);
     const tItems = useTranslations('SalonItems');
     const [tab, setTab] = useState<SalonTab>('drinks');
+    const [isDeliveryOpen, setIsDeliveryOpen] = useState(false);
+    const tDelivery = useTranslations('SalonDelivery');
 
     const [isSyncConfirmOpen, setIsSyncConfirmOpen] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
@@ -709,6 +712,23 @@ function AdminSalonView() {
                         >
                             <Plus size={20} />
                             <span>{tItems('button')}</span>
+                        </button>
+                    )}
+
+                    {isAdmin && (
+                        <button
+                            onClick={() => setIsDeliveryOpen(true)}
+                            className="btn-secondary"
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '0.75rem',
+                                borderRadius: '8px', padding: '0.9rem 1.4rem', minHeight: '56px',
+                                fontSize: '1.1rem', fontWeight: 600,
+                                background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+                                cursor: 'pointer'
+                            }}
+                        >
+                            <PackagePlus size={20} />
+                            <span>{tDelivery('button')}</span>
                         </button>
                     )}
 
@@ -1128,6 +1148,25 @@ function AdminSalonView() {
                     groups={groups.map(g => g.name)}
                     onClose={() => setIsAddItemOpen(false)}
                     onSaved={async () => { await Promise.all([loadGroups(), loadSalon(true)]); }}
+                />
+            )}
+
+            {isAdmin && isDeliveryOpen && (
+                <SalonDeliveryModal
+                    items={salonRows.flatMap(row => {
+                        const shown = shownStock(row);
+                        return shown
+                            ? [{
+                                ingredientId: row.id,
+                                name: row.name,
+                                group: row.salonStock?.salonGroup || NO_GROUP,
+                                current: shown.total
+                            }]
+                            : [];
+                    })}
+                    initialTab={tab}
+                    onClose={() => setIsDeliveryOpen(false)}
+                    onSaved={() => loadSalon(true)}
                 />
             )}
 
