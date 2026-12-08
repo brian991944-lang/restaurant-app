@@ -2208,6 +2208,7 @@
     "expires": "Vence",
     "copies": "Cantidad de etiquetas",
     "skip": "Sin etiqueta",
+    "done": "Listo",
     "more_labels": "{count, plural, one {falta # etiqueta más} other {faltan # etiquetas más}}",
     "quantity": "Cantidad",
     "optional": "(opcional)",

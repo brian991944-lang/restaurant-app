@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
-import { Refrigerator, Snowflake, Printer, Minus, Plus } from 'lucide-react';
+import { Refrigerator, Snowflake, Printer, Minus, Plus, X } from 'lucide-react';
 import { getLabelProduct, type LabelProduct } from '@/app/actions/labels';
 import { getPrepUsers } from '@/app/actions/users';
 import { expiryDate, formatLabelDate, formatLabelTime, shelfLifeDays, splitLabelName, type LabelStorage } from '@/lib/labels';
@@ -92,6 +92,8 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
     const [quantity, setQuantity] = useState((initialQuantity ?? '').slice(0, 18)); // optional, e.g. "15 croquetas"; blank prints nothing
     const [made] = useState(() => new Date());
     const [mounted, setMounted] = useState(false);
+    // Once Imprimir was tapped the label is out, so the way out reads "Listo", not "Sin etiqueta".
+    const [printed, setPrinted] = useState(false);
     const [appleTouch, setAppleTouch] = useState(false);
     const [cooks, setCooks] = useState<{ id: string; name: string }[]>([]);
     const [pickedCooks, setPickedCooks] = useState<string[]>([]);
@@ -143,6 +145,7 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
     // Everything up to navigator.share is synchronous: the tap must still count.
     const handlePrint = () => {
         if (!storage || !expires) return;
+        setPrinted(true);
         if (appleTouch && typeof navigator.share === 'function') {
             try {
                 const bytes = buildLabelPdf({
@@ -227,7 +230,13 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
             <style>{PRINT_CSS}</style>
             <div style={{ background: 'var(--bg-primary)', padding: '1.5rem', borderRadius: '12px', width: '440px', maxWidth: '100%', maxHeight: '100%', overflowY: 'auto', border: '1px solid var(--border)' }}>
-                <h3 style={{ margin: '0 0 0.25rem 0' }}>{t('title')}</h3>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
+                    <h3 style={{ margin: '0 0 0.25rem 0' }}>{t('title')}</h3>
+                    <button type="button" onClick={onClose} aria-label={t('close')} title={t('close')}
+                        style={{ width: '44px', height: '44px', margin: '-0.5rem -0.5rem 0 0', flex: 'none', borderRadius: '10px', border: 'none', background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <X size={22} />
+                    </button>
+                </div>
                 <p style={{ color: 'var(--text-secondary)', margin: '0 0 1.25rem 0' }}>
                     {fullName}
                     {remaining > 0 && <span style={{ marginLeft: '0.5rem', fontSize: '0.85rem' }}>· {t('more_labels', { count: remaining })}</span>}
@@ -305,8 +314,8 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
                 )}
 
                 <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-                    <button type="button" onClick={onClose} className="btn-secondary" style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{afterCompletion ? t('skip') : t('close')}</button>
-                    <button type="button" onClick={handlePrint} className="btn-primary" disabled={!storage}
+                    <button type="button" onClick={onClose} className={printed ? 'btn-primary' : 'btn-secondary'} style={{ minHeight: '44px', padding: '0.75rem 1.25rem' }}>{printed ? t('done') : afterCompletion ? t('skip') : t('close')}</button>
+                    <button type="button" onClick={handlePrint} className={printed ? 'btn-secondary' : 'btn-primary'} disabled={!storage}
                         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: storage ? 1 : 0.5 }}>
                         <Printer size={18} /> {t('print')}
                     </button>

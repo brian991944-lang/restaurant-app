@@ -2208,6 +2208,7 @@
     "expires": "Use by",
     "copies": "Number of labels",
     "skip": "No label",
+    "done": "Done",
     "more_labels": "{count, plural, one {# more label after this} other {# more labels after this}}",
     "quantity": "Quantity",
     "optional": "(optional)",
