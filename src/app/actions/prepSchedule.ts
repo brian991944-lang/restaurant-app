@@ -12,6 +12,9 @@ export interface PrepTask {
     metric: string;
     /** A portioned product (hangs off a PROCESSED item, or is measured in portions): always counted in units. */
     isPortioned?: boolean;
+    /** Counted in tandas: one tanda = batchSize batchUnit (e.g. 2 L), so "por 2" = 4 L. null = not a batch item. */
+    batchSize?: number | null;
+    batchUnit?: string | null;
     category: string;
     assignedAmount: number; // Put by night shift
     recurringAmount: number; // Fixed day of week rule
@@ -217,6 +220,8 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
                 parentName: (ingredient as any).parent?.name || null,
                 metric: ingredient.metric || 'units',
                 isPortioned: (ingredient as any).parent?.type === 'PROCESSED' || /porci/i.test(ingredient.metric || ''),
+                batchSize: ingredient.batchSize && ingredient.batchSize > 0 ? ingredient.batchSize : null,
+                batchUnit: ingredient.batchSize && ingredient.batchSize > 0 ? (ingredient.batchUnit || 'L') : null,
                 category: (ingredient as any).category.nameEs || (ingredient as any).category.name,
                 assignedAmount: assignment ? assignment.portionsAssigned : 0,
                 recurringAmount: recurringAmount,

@@ -412,7 +412,11 @@
     "recipe_ingredients": "Ingredients",
     "no_ingredients_defined": "No ingredients defined.",
     "recipe_procedure": "Procedure",
-    "recipe_chef_notes": "Chef's Notes"
+    "recipe_chef_notes": "Chef's Notes",
+    "batch_unit": "Batches",
+    "batch_unit_of": "Batches of {size}",
+    "batch_equals": "x{count} = {total} {unit}",
+    "batch_qty": "{count} batches ({total} {unit})"
   },
   "Payroll": {
     "title": "Payroll",

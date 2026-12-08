@@ -412,7 +412,11 @@
     "recipe_ingredients": "Ingredientes",
     "no_ingredients_defined": "No hay ingredientes definidos.",
     "recipe_procedure": "Procedimiento",
-    "recipe_chef_notes": "Notas del Chef"
+    "recipe_chef_notes": "Notas del Chef",
+    "batch_unit": "Tandas",
+    "batch_unit_of": "Tandas de {size}",
+    "batch_equals": "x{count} = {total} {unit}",
+    "batch_qty": "{count} tandas ({total} {unit})"
   },
   "Payroll": {
     "title": "Nómina",

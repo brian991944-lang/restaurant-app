@@ -104,7 +104,7 @@ export default function PrepSchedulePage() {
     const MASS_UNITS = ['Kg', 'Lbs', 'g', 'Solid Oz'];
     const VOLUME_UNITS = ['L', 'ml', 'Fl Oz'];
     const unitChoicesFor = (task: PrepTask): string[] => {
-        if (task.isPortioned) return [];
+        if (task.isPortioned || task.batchSize) return [];
         const own = (task.metric || '').toLowerCase().trim();
         const family = ['kg', 'kilograms', 'kilogram', 'lbs', 'lb', 'g', 'grams', 'gram', 'gr', 'solid oz', 'oz'].includes(own) ? MASS_UNITS
             : ['l', 'liters', 'liter', 'litros', 'litro', 'ml', 'fl oz'].includes(own) ? VOLUME_UNITS : [];
@@ -150,6 +150,16 @@ export default function PrepSchedulePage() {
         if (low === 'oz' || low === 'ounce' || low === 'ounces' || low === 'solid oz') return locale === 'es' ? 'Onzas' : m;
         return m;
     };
+
+    // Tandas: items the cooks count in batches (Huancaína: 1 tanda = 2 L, "la receta por 2" = 4 L).
+    // The amount stays in tandas; the volume is shown beside it and goes on the label.
+    const batchSizeLabel = (task: PrepTask) => `${Number((task.batchSize ?? 0).toFixed(2))} ${task.batchUnit ?? ''}`.trim();
+    const taskUnitLabel = (task: PrepTask) => (task.batchSize ? t('PrepSchedule.batch_unit_of', { size: batchSizeLabel(task) }) : displayMetric(task.metric));
+    const batchEquals = (task: PrepTask, count: number) =>
+        t('PrepSchedule.batch_equals', { count: Number(count.toFixed(2)), total: Number((count * (task.batchSize ?? 0)).toFixed(2)), unit: task.batchUnit ?? '' });
+    const labelQuantity = (task: PrepTask, amount: number) => (task.batchSize
+        ? `${Number((amount * task.batchSize).toFixed(2))} ${displayMetric(task.batchUnit).toLowerCase()}`
+        : `${Number(amount.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`).trim();
 
     const [tmwDateStr, setTmwDateStr] = useState<string>(() => {
         const d = new Date();
@@ -419,7 +429,7 @@ export default function PrepSchedulePage() {
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId
                 ? { ...t, completed: true, actualAmount: actual, completedBy: cookNames } : t));
-            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: `${Number(actual.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim(), afterCompletion: true }]);
+            setLabelQueue(q => [...q, { ingredientId: task.ingredientId, name: task.ingredientName, cookNames, quantity: labelQuantity(task, actual), afterCompletion: true }]);
         } else {
             alert(t('PrepSchedule.err_update_task'));
         }
@@ -585,17 +595,25 @@ export default function PrepSchedulePage() {
                                         </td>
                                         <td style={{ padding: '0.8rem 1rem', textAlign: 'center' }}>
                                             <span style={{ fontSize: '1rem', fontWeight: 'bold', color: task.isEmergency ? '#ff4d4f' : 'var(--accent-primary)' }}>{recommendedTarget}</span>
-                                            <span className="show-on-tablet" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginLeft: '0.4rem', fontWeight: 'normal' }}>{displayMetric(task.metric)}</span>
+                                            <span className="show-on-tablet" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginLeft: '0.4rem', fontWeight: 'normal' }}>{task.batchSize ? t('PrepSchedule.batch_unit') : displayMetric(task.metric)}</span>
+                                            {task.batchSize && recommendedTarget > 0 ? (
+                                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>{batchEquals(task, recommendedTarget)}</div>
+                                            ) : null}
                                         </td>
                                         <td style={{ padding: '0.8rem 1rem', textAlign: 'center' }}>
                                             {isDone ? (
-                                                <span style={{ fontSize: '1rem', fontWeight: 'bold', color: 'var(--success)' }}>{task.actualAmount}</span>
+                                                <>
+                                                    <span style={{ fontSize: '1rem', fontWeight: 'bold', color: 'var(--success)' }}>{task.actualAmount}</span>
+                                                    {task.batchSize && task.actualAmount ? (
+                                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>{batchEquals(task, task.actualAmount)}</div>
+                                                    ) : null}
+                                                </>
                                             ) : task.cleaningRawId ? (
                                                 <span style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', fontWeight: 600 }}>{t('Limpieza.inSheet')}</span>
                                             ) : null /* blank until completed: the amount is asked in the Completar popup */}
                                         </td>
                                         <td className="hide-on-tablet" style={{ padding: '0.8rem 1rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.95rem', fontWeight: 500 }}>
-                                            {displayMetric(task.metric)}
+                                            {taskUnitLabel(task)}
                                         </td>
                                         <td style={{ padding: '0.8rem 1rem' }}>
                                             {(() => {
@@ -626,7 +644,7 @@ export default function PrepSchedulePage() {
                                                         onClick={() => setLabelQueue(q => [...q, {
                                                             ingredientId: task.ingredientId, name: task.ingredientName,
                                                             cookNames: task.completionCookNames && task.completionCookNames.length > 0 ? task.completionCookNames.join(', ') : (task.completedBy || ''),
-                                                            quantity: task.actualAmount ? `${Number(task.actualAmount.toFixed(2))} ${displayMetric(task.metric).toLowerCase()}`.trim() : undefined,
+                                                            quantity: task.actualAmount ? labelQuantity(task, task.actualAmount) : undefined,
                                                         }])}
                                                         style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', minWidth: '40px', minHeight: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.3rem 0.6rem', fontSize: '0.85rem' }}>
                                                         <Printer size={16} />
@@ -1960,7 +1978,7 @@ export default function PrepSchedulePage() {
                                     {unitChoicesFor(completeCandidate).map(u => <option key={u} value={u}>{displayMetric(u)}</option>)}
                                 </select>
                             ) : (
-                                <span style={{ color: 'var(--text-secondary)' }}>{displayMetric(completeCandidate.isPortioned ? 'units' : completeCandidate.metric)}</span>
+                                <span style={{ color: 'var(--text-secondary)' }}>{completeCandidate.batchSize ? taskUnitLabel(completeCandidate) : displayMetric(completeCandidate.isPortioned ? 'units' : completeCandidate.metric)}</span>
                             )}
                         </div>
                         {completeUnit !== completeCandidate.metric && parseFloat(actuals[completeCandidate.ingredientId]) > 0 && unitChoicesFor(completeCandidate).length > 0 && (
@@ -1968,8 +1986,13 @@ export default function PrepSchedulePage() {
                                 = {toTaskUnit(parseFloat(actuals[completeCandidate.ingredientId]), completeCandidate)} {displayMetric(completeCandidate.metric).toLowerCase()}
                             </p>
                         )}
+                        {completeCandidate.batchSize && parseFloat(actuals[completeCandidate.ingredientId]) > 0 ? (
+                            <p style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, margin: '0 0 0.4rem 0' }}>
+                                {batchEquals(completeCandidate, parseFloat(actuals[completeCandidate.ingredientId]))}
+                            </p>
+                        ) : null}
                         <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 1.25rem 0' }}>
-                            {t('PrepSchedule.complete_recommended', { amount: completeRecommended, unit: displayMetric(completeCandidate.metric).toLowerCase() })}
+                            {t('PrepSchedule.complete_recommended', { amount: completeRecommended, unit: (completeCandidate.batchSize ? t('PrepSchedule.batch_unit') : displayMetric(completeCandidate.metric)).toLowerCase() })}
                         </p>
                         <p style={{ fontWeight: 600, margin: '0 0 0.5rem 0' }}>{t('PrepSchedule.complete_title')}</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.5rem' }}>

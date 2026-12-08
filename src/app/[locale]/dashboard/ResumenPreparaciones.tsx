@@ -14,6 +14,8 @@ interface Task {
     categoryName: string;
     esfuerzo: 'MANUAL' | 'HERVIDO';
     metric: string;
+    batchSize?: number | null;
+    batchUnit?: string | null;
     unitLabel: string;
     portionsActual: number;
     portionsAssigned: number;
@@ -33,6 +35,7 @@ export default function ResumenPreparaciones({ data }: { data: ResumenData }) {
     const locale = useLocale();
     const es = locale === 'es';
     const tOptions = useTranslations('Options');
+    const tPrep = useTranslations('PrepSchedule');
     const [selectedCook, setSelectedCook] = useState('todos');
 
     const todayYMD = () => {
@@ -159,6 +162,10 @@ export default function ResumenPreparaciones({ data }: { data: ResumenData }) {
         if (!metric) return metric;
         return tOptions.has(metric as any) ? tOptions(metric as any) : metric;
     };
+    // Items counted in tandas (Huancaína: 1 tanda = 2 L) show the volume too: "2 tandas (4 L)".
+    const qtyLabel = (task: Task) => task.batchSize
+        ? tPrep('batch_qty', { count: task.portionsActual, total: Number((task.portionsActual * task.batchSize).toFixed(2)), unit: task.batchUnit ?? '' })
+        : `${task.portionsActual} ${resolveUnit(task.metric)}`.trim();
 
     const sortedCooks = useMemo(
         () => [...reportData.cooks].sort((a, b) => byText(a.name, b.name)),
@@ -228,7 +235,7 @@ export default function ResumenPreparaciones({ data }: { data: ResumenData }) {
                     key: t.assignmentId,
                     label: t.taskName,
                     value: t.portionsActual,
-                    valueLabel: `${t.portionsActual} ${resolveUnit(t.metric)}`.trim(),
+                    valueLabel: qtyLabel(t),
                 }));
             const max = Math.max(1, ...items.map(i => i.value));
             bars = items.map(i => renderBar(i.key, i.label, i.value, max, color, i.valueLabel));
@@ -297,7 +304,7 @@ export default function ResumenPreparaciones({ data }: { data: ResumenData }) {
                                                             )}
                                                         </td>
                                                         <td style={{ padding: '0.8rem 1rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                                            {t.portionsActual} {resolveUnit(t.metric)}
+                                                            {qtyLabel(t)}
                                                         </td>
                                                         <td style={{ padding: '0.8rem 1rem' }}>
                                                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>

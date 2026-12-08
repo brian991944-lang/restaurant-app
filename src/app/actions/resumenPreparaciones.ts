@@ -18,6 +18,9 @@ export interface ResumenTask {
     unitLabel: string;
     portionsActual: number;
     portionsAssigned: number;
+    /** Counted in tandas: one tanda = batchSize batchUnit. null = not a batch item. */
+    batchSize: number | null;
+    batchUnit: string | null;
     cooks: ResumenCook[];
 }
 
@@ -126,6 +129,8 @@ export async function getResumenPreparaciones(
                 unitLabel,
                 portionsActual,
                 portionsAssigned,
+                batchSize: a.ingredient?.batchSize && a.ingredient.batchSize > 0 ? a.ingredient.batchSize : null,
+                batchUnit: a.ingredient?.batchSize && a.ingredient.batchSize > 0 ? (a.ingredient.batchUnit || 'L') : null,
                 cooks,
             });
 
