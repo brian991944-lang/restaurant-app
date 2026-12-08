@@ -75,6 +75,13 @@ export async function completeDeepCleanTask(
             return { success: false, error: 'NOT_DEEP_CLEAN' };
         }
 
+        // The photo table must exist before anything is marked done.
+        try {
+            await prisma.prepTaskPhoto.findFirst({ select: { id: true } });
+        } catch {
+            return { success: false, error: 'PHOTOS_NOT_READY' };
+        }
+
         // Reuse today's open assignment when the task was put on today's list.
         let targetId = assignmentId;
         if (!targetId) {

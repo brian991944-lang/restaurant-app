@@ -92,7 +92,7 @@ export default function DeepCleanCompleteModal({ ingredientId, taskName, assignm
             beforeUrl: before?.url ?? null, beforeThumbUrl: before?.thumbUrl ?? null,
         }, assignmentId);
         if (!res.success) {
-            setError(t('err_save'));
+            setError(res.error === 'PHOTOS_NOT_READY' ? t('photos_pending') : t('err_save'));
             setStatus(null);
             return;
         }
