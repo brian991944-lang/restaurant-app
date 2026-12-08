@@ -95,6 +95,7 @@ export default function PrepSchedulePage() {
 
     // Complete Modal State
     const [completeCandidate, setCompleteCandidate] = useState<PrepTask | null>(null);
+    const [completeRecommended, setCompleteRecommended] = useState(0);
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
     const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
@@ -377,11 +378,9 @@ export default function PrepSchedulePage() {
         const task = completeCandidate;
         const selectedCooks = [...completionCooks];
 
-        let actual = parseFloat(actuals[task.ingredientId]);
-        if (isNaN(actual)) {
-            actual = task.assignedAmount > 0 ? task.assignedAmount : (task.recurringAmount > 0 ? task.recurringAmount : 0);
-        }
-        if (actual <= 0) { setCompleteCandidate(null); setCompletionCooks([]); return; }
+        // The popup is the only place the prepared amount is typed; no silent fallback to the recommended amount.
+        const actual = parseFloat(actuals[task.ingredientId]);
+        if (isNaN(actual) || actual <= 0) return;
 
         setCompleteCandidate(null);
         setCompletionCooks([]);
@@ -484,9 +483,9 @@ export default function PrepSchedulePage() {
         return (
             <div style={{ marginBottom: '2rem' }}>
                 <h3 style={{ margin: '0 0 1rem 0', fontWeight: 'bold' }}>{title}</h3>
-                <div className="glass-panel table-wrapper-responsive" style={{ overflowX: 'auto', padding: 0 }}>
+                <div className="glass-panel table-wrapper-responsive" style={{ overflow: 'auto', maxHeight: '75vh', padding: 0 }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
-                        <thead>
+                        <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--bg-secondary)', boxShadow: 'inset 0 -1px 0 var(--border)' }}>
                             <tr style={{ background: 'rgba(255,255,255,0.05)', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
                                 <th className="hide-on-tablet" style={{ padding: '1rem', borderBottom: '1px solid var(--border)', width: '60px' }}></th>
                                 <th className="hide-on-tablet" style={{ padding: '1rem', borderBottom: '1px solid var(--border)' }}>{t('PrepSchedule.th_category')}</th>
@@ -570,19 +569,7 @@ export default function PrepSchedulePage() {
                                                 <span style={{ fontSize: '1rem', fontWeight: 'bold', color: 'var(--success)' }}>{task.actualAmount}</span>
                                             ) : task.cleaningRawId ? (
                                                 <span style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', fontWeight: 600 }}>{t('Limpieza.inSheet')}</span>
-                                            ) : (
-                                                <div style={{ display: 'inline-flex', alignItems: 'flex-start', gap: '0.4rem' }}>
-                                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                                                        <input type="number" step="0.01" min="0" placeholder={recommendedTarget.toString()} value={actuals[task.ingredientId] || ''} onChange={(e) => handleActualChange(task.ingredientId, e.target.value)} style={{ width: '60px', padding: '0.3rem', border: amountWarnings.has(task.ingredientId) ? '2px solid var(--danger)' : '1px solid var(--border)', borderRadius: '8px', outline: 'none', background: 'white', color: 'black', textAlign: 'center', fontWeight: 'bold' }} />
-                                                        {amountWarnings.has(task.ingredientId) && (
-                                                            <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--danger)', marginTop: '0.25rem', maxWidth: '90px', lineHeight: 1.2 }}>
-                                                                {t('PrepSchedule.amount_required')}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <span className="show-on-tablet" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{displayMetric(task.metric)}</span>
-                                                </div>
-                                            )}
+                                            ) : null /* blank until completed: the amount is asked in the Completar popup */}
                                         </td>
                                         <td className="hide-on-tablet" style={{ padding: '0.8rem 1rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.95rem', fontWeight: 500 }}>
                                             {displayMetric(task.metric)}
@@ -631,12 +618,9 @@ export default function PrepSchedulePage() {
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                                                     <button onClick={() => {
                                                     if (task.cleaningRawId) { setCleaningRawId(task.cleaningRawId); return; }
-                                                    const rawInput = actuals[task.ingredientId];
-                                                    if (!rawInput || parseFloat(rawInput) <= 0) {
-                                                        setAmountWarnings(prev => new Set(prev).add(task.ingredientId));
-                                                        return;
-                                                    }
-                                                    setAmountWarnings(prev => { const n = new Set(prev); n.delete(task.ingredientId); return n; });
+                                                    // The prepared amount is asked in the popup, starting blank every time.
+                                                    setActuals(prev => { const n = { ...prev }; delete n[task.ingredientId]; return n; });
+                                                    setCompleteRecommended(recommendedTarget);
                                                     setCompleteCandidate(task);
                                                     setCompletionCooks([]);
                                                 }} className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1938,8 +1922,20 @@ export default function PrepSchedulePage() {
             {completeCandidate && (
                 <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
                     <div style={{ background: 'var(--bg-primary)', padding: '2rem', borderRadius: '12px', width: '400px', maxWidth: '100%', border: '1px solid var(--border)' }}>
-                        <h3 style={{ margin: '0 0 0.5rem 0' }}>{t('PrepSchedule.complete_title')}</h3>
-                        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>{completeCandidate.ingredientName}</p>
+                        <h3 style={{ margin: '0 0 0.5rem 0' }}>{t('PrepSchedule.complete_modal_title')}</h3>
+                        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>{completeCandidate.ingredientName}</p>
+                        <label htmlFor="complete-amount" style={{ display: 'block', fontWeight: 600, marginBottom: '0.5rem' }}>{t('PrepSchedule.complete_amount_label')}</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
+                            <input id="complete-amount" type="number" inputMode="decimal" step="0.01" min="0" autoFocus
+                                value={actuals[completeCandidate.ingredientId] || ''}
+                                onChange={(e) => handleActualChange(completeCandidate.ingredientId, e.target.value)}
+                                style={{ width: '130px', height: '48px', padding: '0 0.75rem', border: '1px solid var(--border)', borderRadius: '8px', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '1.2rem', fontWeight: 600, textAlign: 'center' }} />
+                            <span style={{ color: 'var(--text-secondary)' }}>{displayMetric(completeCandidate.metric)}</span>
+                        </div>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 1.25rem 0' }}>
+                            {t('PrepSchedule.complete_recommended', { amount: completeRecommended, unit: displayMetric(completeCandidate.metric).toLowerCase() })}
+                        </p>
+                        <p style={{ fontWeight: 600, margin: '0 0 0.5rem 0' }}>{t('PrepSchedule.complete_title')}</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.5rem' }}>
                             {prepUsers.map(u => (
                                 <label key={u.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minHeight: '44px', cursor: 'pointer', padding: '0.5rem 0.75rem', borderRadius: '8px', background: completionCooks.includes(u.id) ? 'rgba(34,197,94,0.1)' : 'transparent', border: `1px solid ${completionCooks.includes(u.id) ? 'rgba(34,197,94,0.4)' : 'var(--border)'}`, transition: 'all 0.15s' }}>
@@ -1954,7 +1950,7 @@ export default function PrepSchedulePage() {
                             <button onClick={() => { setCompleteCandidate(null); setCompletionCooks([]); }} className="btn-secondary">
                                 {t('PrepSchedule.cancel')}
                             </button>
-                            <button onClick={handleConfirmComplete} className="btn-primary" disabled={completionCooks.length === 0}>
+                            <button onClick={handleConfirmComplete} className="btn-primary" disabled={completionCooks.length === 0 || !(parseFloat(actuals[completeCandidate.ingredientId]) > 0)}>
                                 {t('PrepSchedule.confirm')}
                             </button>
                         </div>
