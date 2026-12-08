@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { Check, Camera, X } from 'lucide-react';
-import { getDeepCleanOverview, type DeepCleanOverview, type DeepCleanHistoryEntry } from '@/app/actions/deepClean';
+import { Check, Camera, X, Undo2 } from 'lucide-react';
+import { getDeepCleanOverview, assignDeepCleanTask, removeDeepCleanAssignment, undoDeepCleanTask, type DeepCleanOverview, type DeepCleanHistoryEntry, type DeepCleanDayAssignment } from '@/app/actions/deepClean';
 import DeepCleanCompleteModal from './DeepCleanCompleteModal';
 
 /** Full-size before/after viewer. Loads the big JPEGs only when opened. */
@@ -69,6 +69,9 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
     const [data, setData] = useState<DeepCleanOverview | null>(null);
     const [completing, setCompleting] = useState<{ ingredientId: string; name: string; assignmentId?: string } | null>(null);
     const [viewing, setViewing] = useState<DeepCleanHistoryEntry | null>(null);
+    const [pickCook, setPickCook] = useState<Record<string, string>>({});
+    const [busy, setBusy] = useState<string | null>(null);
+    const [err, setErr] = useState<string | null>(null);
 
     const load = useCallback(async () => setData(await getDeepCleanOverview()), []);
     useEffect(() => {
@@ -81,6 +84,33 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
         weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York',
     }) : '';
 
+    const run = async (key: string, fn: () => Promise<{ success: boolean } | undefined>) => {
+        setBusy(key); setErr(null);
+        try {
+            const r = await fn();
+            if (r && !r.success) setErr(t('err_save'));
+        } catch { setErr(t('err_save')); }
+        await load();
+        setBusy(null);
+    };
+
+    const dayLine = (label: string, d: DeepCleanDayAssignment | null, removable: boolean) => {
+        if (!d) return null;
+        return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                <span style={{ color: d.completed ? 'var(--success)' : 'var(--warning)', fontWeight: 600 }}>{label}:</span>
+                <span>{d.completed ? t('done_short') : (d.cookName ? t('assigned_to', { name: d.cookName }) : t('assigned_any'))}</span>
+                {removable && !d.completed && (
+                    <button type="button" aria-label={t('remove_assign')} title={t('remove_assign')} disabled={busy !== null}
+                        onClick={() => run(`rm-${d.assignmentId}`, () => removeDeepCleanAssignment(d.assignmentId))}
+                        style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', minWidth: '36px', minHeight: '36px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <X size={16} />
+                    </button>
+                )}
+            </div>
+        );
+    };
+
     if (!data) return <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>…</div>;
 
     return (
@@ -90,6 +120,7 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
                 <p style={{ margin: 0, padding: '0.75rem 1rem', borderRadius: '8px', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.4)', fontSize: '0.9rem' }}>{t('photos_pending')}</p>
             )}
 
+            {err && <p style={{ margin: 0, color: 'var(--danger, #ef4444)' }}>{err}</p>}
             {data.tasks.length === 0 ? (
                 <p style={{ color: 'var(--text-secondary)' }}>{t('no_tasks')}</p>
             ) : (
@@ -104,9 +135,38 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
                             {task.last && (
                                 <DeepCleanThumbs beforeThumbUrl={task.last.beforeThumbUrl} afterThumbUrl={task.last.afterThumbUrl} onOpen={() => setViewing(task.last)} />
                             )}
+                            {dayLine(t('today'), task.today, true)}
+                            {dayLine(t('tomorrow'), task.tomorrow, true)}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem' }}>
+                                <select value={pickCook[task.ingredientId] ?? ''} aria-label={t('assign_who')}
+                                    onChange={(e) => setPickCook(p => ({ ...p, [task.ingredientId]: e.target.value }))}
+                                    style={{ minHeight: '40px', padding: '0.3rem 0.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg-secondary, transparent)', color: 'inherit', flex: '1 1 120px' }}>
+                                    <option value="">{t('any_cook')}</option>
+                                    {cooks.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                </select>
+                                {!task.today && (
+                                    <button type="button" className="btn-secondary" disabled={busy !== null}
+                                        onClick={() => run(`hoy-${task.ingredientId}`, () => assignDeepCleanTask(task.ingredientId, 'hoy', pickCook[task.ingredientId]))}
+                                        style={{ minHeight: '40px', padding: '0.3rem 0.75rem' }}>{t('assign_today')}</button>
+                                )}
+                                {!task.tomorrow && (
+                                    <button type="button" className="btn-secondary" disabled={busy !== null}
+                                        onClick={() => run(`man-${task.ingredientId}`, () => assignDeepCleanTask(task.ingredientId, 'manana', pickCook[task.ingredientId]))}
+                                        style={{ minHeight: '40px', padding: '0.3rem 0.75rem' }}>{t('assign_tomorrow')}</button>
+                                )}
+                            </div>
                             <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                                 {task.todayDone ? (
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--success)', fontWeight: 600 }}><Check size={18} /> {t('done_today')}</span>
+                                    <>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--success)', fontWeight: 600 }}><Check size={18} /> {t('done_today')}</span>
+                                        {task.today?.completed && (
+                                            <button type="button" className="btn-secondary" disabled={busy !== null}
+                                                onClick={() => { const id = task.today!.assignmentId; void run(`undo-${id}`, () => undoDeepCleanTask(task.ingredientId, id)); }}
+                                                style={{ minHeight: '40px', padding: '0.3rem 0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                                <Undo2 size={16} /> {t('undo')}
+                                            </button>
+                                        )}
+                                    </>
                                 ) : (
                                     <>
                                         <button type="button" className="btn-primary" disabled={!data.photosReady}
@@ -114,7 +174,6 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
                                             style={{ minHeight: '44px', padding: '0.5rem 1rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                                             <Camera size={18} /> {t('complete_btn')}
                                         </button>
-                                        {task.todayAssignmentId && <span style={{ fontSize: '0.8rem', color: 'var(--warning)' }}>{t('on_today_list')}</span>}
                                     </>
                                 )}
                             </div>

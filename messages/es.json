@@ -1614,7 +1614,18 @@
     "view_photos": "Ver fotos",
     "close": "Cerrar",
     "photos_pending": "Las fotos se podrán guardar cuando se active la tabla de fotos en la base de datos.",
-    "no_tasks": "No hay tareas en la categoría Limpieza Profunda."
+    "no_tasks": "No hay tareas en la categoría Limpieza Profunda.",
+    "today": "Hoy",
+    "tomorrow": "Mañana",
+    "done_short": "hecho",
+    "assigned_to": "asignado a {name}",
+    "assigned_any": "asignado (cualquier cocinero)",
+    "remove_assign": "Quitar",
+    "assign_who": "Asignar a",
+    "any_cook": "Cualquier cocinero",
+    "assign_today": "Asignar hoy",
+    "assign_tomorrow": "Asignar mañana",
+    "undo": "Deshacer"
   },
   "AutoSync": {
     "running": "Actualizando ventas de Toast…",

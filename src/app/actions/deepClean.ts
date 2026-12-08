@@ -2,8 +2,9 @@
 
 import prisma from '@/lib/prisma';
 import { unstable_noStore as noStore } from 'next/cache';
-import { getBusinessDate, getScheduleWindowUtc } from '@/lib/businessDay';
+import { getBusinessDate, getNextBusinessDate, getScheduleWindowUtc } from '@/lib/businessDay';
 import { completePrepTask, undoPrepTask } from '@/app/actions/prepSchedule';
+import { assignNightShiftTasks } from '@/app/actions/nightShift';
 import { isDeepCleanCategory } from '@/lib/deepClean';
 
 // Limpieza Profunda: TASK items in the "Limpieza Profunda" category. They are
@@ -31,13 +32,22 @@ export interface DeepCleanHistoryEntry {
     afterThumbUrl: string | null;
 }
 
+export interface DeepCleanDayAssignment {
+    assignmentId: string;
+    completed: boolean;
+    /** Assigned cook; null = any cook. */
+    cookName: string | null;
+}
+
 export interface DeepCleanOverview {
     tasks: Array<{
         ingredientId: string;
         name: string;
-        /** Today's assignment, if the night shift put it on today's list. */
+        /** Today's assignment, if it was assigned for today. */
         todayAssignmentId: string | null;
         todayDone: boolean;
+        today: DeepCleanDayAssignment | null;
+        tomorrow: DeepCleanDayAssignment | null;
         last: DeepCleanHistoryEntry | null;
     }>;
     history: DeepCleanHistoryEntry[];
@@ -160,8 +170,9 @@ export async function getDeepCleanOverview(): Promise<DeepCleanOverview> {
         const tasks = await deepCleanTasks();
         const ids = tasks.map(t => t.id);
         const { start, end } = getScheduleWindowUtc(getBusinessDate(new Date()));
+        const { start: tStart, end: tEnd } = getScheduleWindowUtc(getNextBusinessDate());
 
-        const [completed, today] = await Promise.all([
+        const [completed, today, tomorrow] = await Promise.all([
             prisma.prepAssignment.findMany({
                 where: { ingredientId: { in: ids }, completed: true, completedAt: { not: null } },
                 orderBy: { completedAt: 'desc' },
@@ -174,9 +185,20 @@ export async function getDeepCleanOverview(): Promise<DeepCleanOverview> {
             }),
             prisma.prepAssignment.findMany({
                 where: { ingredientId: { in: ids }, schedule: { date: { gte: start, lte: end } } },
-                select: { id: true, ingredientId: true, completed: true },
+                select: { id: true, ingredientId: true, completed: true, user: { select: { name: true } } },
+            }),
+            prisma.prepAssignment.findMany({
+                where: { ingredientId: { in: ids }, schedule: { date: { gte: tStart, lte: tEnd } } },
+                select: { id: true, ingredientId: true, completed: true, user: { select: { name: true } } },
             }),
         ]);
+        const dayView = (rows: typeof today, id: string): DeepCleanDayAssignment | null => {
+            const mine = rows.filter(r => r.ingredientId === id);
+            const pick = mine.find(r => r.completed) ?? mine[0];
+            if (!pick) return null;
+            const cook = pick.user?.name && pick.user.name !== 'Any Cook' ? pick.user.name : null;
+            return { assignmentId: pick.id, completed: pick.completed, cookName: cook };
+        };
 
         let photosReady = true;
         const photoByAssignment = new Map<string, Awaited<ReturnType<typeof prisma.prepTaskPhoto.findMany>>[number]>();
@@ -212,6 +234,8 @@ export async function getDeepCleanOverview(): Promise<DeepCleanOverview> {
                     name: t.nameEs || t.name,
                     todayAssignmentId: todays.find(a => !a.completed)?.id ?? todays[0]?.id ?? null,
                     todayDone: todays.some(a => a.completed),
+                    today: dayView(today, t.id),
+                    tomorrow: dayView(tomorrow, t.id),
                     last: history.find(h => h.ingredientId === t.id) ?? null,
                 };
             }),
@@ -221,5 +245,29 @@ export async function getDeepCleanOverview(): Promise<DeepCleanOverview> {
     } catch (error) {
         console.error('Failed to load deep clean overview:', error);
         return { tasks: [], history: [], photosReady: false };
+    }
+}
+
+/** Assigns one Limpieza Profunda task for today or tomorrow (optionally to one cook). */
+export async function assignDeepCleanTask(ingredientId: string, day: 'hoy' | 'manana', userId?: string) {
+    const date = day === 'hoy' ? getBusinessDate(new Date()) : getNextBusinessDate();
+    return assignNightShiftTasks([{ ingredientId, qty: 0, userId: userId || undefined, urgent: false }], date);
+}
+
+/** Takes an open (not completed) Limpieza Profunda assignment off its day. */
+export async function removeDeepCleanAssignment(assignmentId: string) {
+    try {
+        const a = await prisma.prepAssignment.findUnique({
+            where: { id: assignmentId },
+            select: { completed: true, ingredient: { select: { category: { select: { name: true, nameEs: true } } } }, _count: { select: { completedByCooks: true } } },
+        });
+        if (!a) return { success: true };
+        const deep = isDeepCleanCategory(a.ingredient.category?.nameEs) || isDeepCleanCategory(a.ingredient.category?.name);
+        if (!deep || a.completed || a._count.completedByCooks > 0) return { success: false, error: 'NOT_REMOVABLE' };
+        await prisma.prepAssignment.delete({ where: { id: assignmentId } });
+        return { success: true };
+    } catch (error) {
+        console.error('Failed to remove deep clean assignment:', error);
+        return { success: false, error: 'Database error' };
     }
 }

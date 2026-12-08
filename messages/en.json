@@ -1614,7 +1614,18 @@
     "view_photos": "View photos",
     "close": "Close",
     "photos_pending": "Photos can be saved once the photo table is turned on in the database.",
-    "no_tasks": "There are no tasks in the Deep Cleaning category."
+    "no_tasks": "There are no tasks in the Deep Cleaning category.",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "done_short": "done",
+    "assigned_to": "assigned to {name}",
+    "assigned_any": "assigned (any cook)",
+    "remove_assign": "Remove",
+    "assign_who": "Assign to",
+    "any_cook": "Any cook",
+    "assign_today": "Assign today",
+    "assign_tomorrow": "Assign tomorrow",
+    "undo": "Undo"
   },
   "AutoSync": {
     "running": "Updating Toast sales…",

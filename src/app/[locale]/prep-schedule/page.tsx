@@ -8,6 +8,7 @@ import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
 import DeepCleanCompleteModal from '@/components/preparaciones/DeepCleanCompleteModal';
 import DeepCleanTab, { DeepCleanThumbs, DeepCleanPhotoViewer } from '@/components/preparaciones/DeepCleanTab';
 import { undoDeepCleanTask } from '@/app/actions/deepClean';
+import { isDeepCleanCategory } from '@/lib/deepClean';
 import { undoCleaningSession } from '@/app/actions/cleaning';
 import { useState, useEffect, useRef } from 'react';
 import { getDigitalRecipes } from '@/app/actions/recetario';
@@ -468,12 +469,15 @@ export default function PrepSchedulePage() {
         setCompleting(null);
     };
 
+    // Limpieza Profunda lives only in its own tab.
     const filteredMorningTasks = morningTasks.filter(t => {
+        if (t.isDeepClean) return false;
         if (!t.category) return true;
         const normalized = t.category.trim().toLowerCase();
         return !normalized.includes('descongelar');
     });
     const filteredTomorrowTasks = tomorrowTasks.filter(t => {
+        if (t.isDeepClean) return false;
         if (!t.category) return true;
         const normalized = t.category.trim().toLowerCase();
         return !normalized.includes('descongelar');
@@ -768,6 +772,7 @@ export default function PrepSchedulePage() {
                         const onList = new Set(morningTasks.map(mt => mt.ingredientId));
                         const options = prepItems
                             .filter(item => !fold(item.category?.name || '').includes('descongelar'))
+                            .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name))
                             .filter(item => !q || fold(`${item.nameEs || ''} ${item.name}`).includes(q))
                             .slice(0, 40);
                         return (
@@ -892,7 +897,9 @@ export default function PrepSchedulePage() {
         const nightFold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
         const nightQuery = nightFold(nightSearch.trim());
         const nightAssignable = prepItems
-            .filter(item => !(item.category?.name || 'Uncategorized').toLowerCase().includes('descongelar'));
+            .filter(item => !(item.category?.name || 'Uncategorized').toLowerCase().includes('descongelar'))
+            // Limpieza Profunda is assigned from its own tab.
+            .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name));
         const nightSelectedCount = nightAssignable.filter(item => nightDrafts[item.id]?.selected).length;
         const nightFlatRows = (() => {
             const filtered = nightAssignable
@@ -1273,7 +1280,7 @@ export default function PrepSchedulePage() {
         const groupedItems: Record<string, any[]> = {};
         prepItems.forEach(item => {
             const cat = item.category?.nameEs || item.category?.name || t('PrepSchedule.uncategorized');
-            if (cat.toLowerCase().includes('descongelar')) return;
+            if (cat.toLowerCase().includes('descongelar') || isDeepCleanCategory(cat)) return;
             if (!groupedItems[cat]) groupedItems[cat] = [];
             groupedItems[cat].push(item);
         });
