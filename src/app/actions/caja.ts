@@ -3,17 +3,18 @@
 import prisma from '@/lib/prisma';
 import { Prisma, type CajaBox, type CajaCorteTipo, type CajaFirmaRol, type CajaMovimientoTipo } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
-import { cloverFetch } from '@/lib/clover';
-import { getBusinessDate, getBusinessDayWindowUtc } from '@/lib/businessDay';
+import { fetchToastOrders } from '@/lib/toast/client';
+import { aggregateToastCaja } from '@/lib/toast/cajaCash';
+import { getBusinessDate } from '@/lib/businessDay';
 import { formatMoney } from '@/lib/money';
 import { isAdminSession } from '@/lib/adminGuard';
-import { TOLERANCIA_CENTS, nivelFor, isCashTender, type CajaNivel } from '@/lib/cajaRules';
+import { TOLERANCIA_CENTS, nivelFor, type CajaNivel } from '@/lib/cajaRules';
 
 /**
  * Caja: the two physical cash boxes of the Salón.
  *
- * BLANCA holds cash from accounts paid in cash (orders closed in Clover).
- * NEGRA holds cash from accounts still open in Clover. Both are counted at
+ * BLANCA holds cash from accounts paid in cash (cash payments in Toast).
+ * NEGRA holds cash from accounts still open in Toast. Both are counted at
  * APERTURA, at each RELEVO (staff handoff) and at CIERRE; every count is a
  * "corte", with one line per box and one or more drawn signatures.
  *
@@ -22,19 +23,13 @@ import { TOLERANCIA_CENTS, nivelFor, isCashTender, type CajaNivel } from '@/lib/
  * the ones recorded up to the moment a corte is judged are part of what the
  * box is expected to hold.
  *
- * Esperado is computed here from Clover and SNAPSHOTTED on the corte — it is
+ * Esperado is computed here from Toast and SNAPSHOTTED on the corte — it is
  * never recomputed later, so a corte reads the same tomorrow as it did tonight.
  * Money is integer cents throughout (src/lib/money.ts); business dates are the
  * 'YYYY-MM-DD' strings of getBusinessDate(), as on ShiftRun.
  */
 
 const CAJA_ROUTE = '/[locale]/caja';
-
-const PAGE_SIZE = 100;
-const MAX_PAGES = 50;
-
-/** How many earlier business days are scanned for tabs left open. */
-const PENDIENTES_DAYS = 2;
 
 /** Longest range one history call will serve. */
 const HISTORIAL_MAX_DAYS = 60;
@@ -62,13 +57,6 @@ const fail = (errorKey: CajaErrorKey, error: string): Fail => ({ success: false,
 
 const isBusinessDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/**
- * Clover sends money as integer cents. Anything else reads as zero rather than
- * poisoning a sum, and nothing here is ever held as a float.
- */
-const centsOf = (value: unknown): number =>
-    typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0;
-
 /** Whole days added to a 'YYYY-MM-DD' string. Pure calendar math, no TZ. */
 function shiftBusinessDate(businessDate: string, days: number): string {
     const [y, m, d] = businessDate.split('-').map(Number);
@@ -82,50 +70,6 @@ function daysBetween(from: string, to: string): number {
     const [fy, fm, fd] = from.split('-').map(Number);
     const [ty, tm, td] = to.split('-').map(Number);
     return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
-// ─── Clover ──────────────────────────────────────────────────────────────────
-
-/**
- * A payment that actually moved money: not voided and, when Clover reports a
- * result, a successful one. A declined card attempt still appears on the
- * order and must not count as paid, or an open table would look settled.
- */
-const isCountedPayment = (p: any): boolean =>
-    p?.voided !== true && (p?.result === undefined || p?.result === 'SUCCESS');
-
-/** Unpaid balance of an order: its total minus what has actually been paid. */
-function balanceOf(order: any): number {
-    const paid = ((order?.payments?.elements ?? []) as any[])
-        .filter(isCountedPayment)
-        .reduce((sum, p) => sum + centsOf(p?.amount), 0);
-    return centsOf(order?.total) - paid;
-}
-
-const isOpenOrder = (order: any): boolean =>
-    order?.paymentState === 'OPEN' || order?.paymentState === 'PARTIALLY_PAID';
-
-/**
- * Every order created in [startMs, endMs], payments expanded with their tender
- * and refunds. The probe confirmed all three expansions populate on this
- * merchant. Pages are capped; `truncated` says whether the cap was hit.
- */
-async function fetchOrdersInWindow(startMs: number, endMs: number): Promise<{ orders: any[]; truncated: boolean }> {
-    const orders: any[] = [];
-    let offset = 0;
-    let pages = 0;
-    while (true) {
-        if (pages >= MAX_PAGES) return { orders, truncated: true };
-        const data = await cloverFetch(
-            `/orders?filter=createdTime>=${startMs}&filter=createdTime<=${endMs}` +
-            `&expand=payments,payments.tender,payments.refunds&limit=${PAGE_SIZE}&offset=${offset}`
-        );
-        const page: any[] = data?.elements ?? [];
-        orders.push(...page);
-        pages++;
-        if (page.length < PAGE_SIZE) return { orders, truncated: false };
-        offset += PAGE_SIZE;
-    }
 }
 
 // ─── Movements ───────────────────────────────────────────────────────────────
@@ -150,14 +94,14 @@ async function netMovimientos(businessDate: string, at: Date): Promise<Record<Ca
 }
 
 type EsperadoSnapshot = {
-    /** Non-voided cash payments on today's orders, tips excluded. */
+    /** Settled cash payments on today's live checks, tax included, tips excluded. */
     cashVentasCents: number;
     /** Refunds issued against those cash payments. */
     cashRefundsCents: number;
-    /** Unpaid balance of today's orders still OPEN / PARTIALLY_PAID. */
+    /** Unpaid balance, tax included, of today's checks still open. */
     abiertasCents: number;
     abiertasCount: number;
-    /** Same, for orders created in the previous business days. */
+    /** Tabs open from earlier days. Always zero on Toast (see computeEsperado). */
     pendientesCents: number;
     pendientesCount: number;
     /** Net movimientos per box as of computedAt (see netMovimientos). */
@@ -167,81 +111,35 @@ type EsperadoSnapshot = {
 };
 
 /**
- * The Clover side of esperado for one business day, as of `now`, plus the
+ * The Toast side of esperado for one business day, as of now, plus the
  * movimientos net as of the same instant.
  *
- * Attribution is by order createdTime inside the business-day window, not by
- * payment time: a table opened tonight and paid at 1 AM belongs to tonight.
- * Cash tips are not part of it — payment.amount excludes tipAmount, and the
- * tips do not go into the boxes.
+ * Toast files an order under the business day it was opened in, so a table
+ * opened tonight and paid at 1 AM belongs to tonight. Cash tips are not part
+ * of it — payment.amount excludes the tip, and tips do not go into the boxes.
+ * Toast voids the checks still open at 3 AM, so no tab carries over from an
+ * earlier day: pendientes is always zero here and is kept only because the
+ * corte line stores it.
  *
- * Throws on any Clover failure; exported callers turn that into an error
+ * Throws on any Toast failure; exported callers turn that into an error
  * result. A total short by one page is wrong, and wrong is worse than absent
  * for a figure someone is asked to sign against.
  */
 async function computeEsperado(businessDate: string, now: Date): Promise<EsperadoSnapshot> {
-    // Tender map for a payment whose own tender did not expand.
-    const tenderById = new Map<string, { label?: string; labelKey?: string }>();
-    const tenderData = await cloverFetch('/tenders?limit=100');
-    for (const t of tenderData?.elements ?? []) {
-        if (t?.id) tenderById.set(String(t.id), { label: t.label, labelKey: t.labelKey });
-    }
-    const isCashPayment = (p: any): boolean => {
-        const own = p?.tender;
-        if (own && (own.labelKey || own.label)) return isCashTender(own);
-        return isCashTender(own?.id ? tenderById.get(String(own.id)) : undefined);
-    };
-
-    const window = getBusinessDayWindowUtc(businessDate);
-    const endMs = Math.min(now.getTime(), window.end.getTime());
-    const today = await fetchOrdersInWindow(window.start.getTime(), endMs);
-
-    let cashVentasCents = 0;
-    let cashRefundsCents = 0;
-    let abiertasCents = 0;
-    let abiertasCount = 0;
-    for (const order of today.orders) {
-        for (const p of (order?.payments?.elements ?? []) as any[]) {
-            if (!isCountedPayment(p) || !isCashPayment(p)) continue;
-            cashVentasCents += centsOf(p.amount);
-            for (const r of (p?.refunds?.elements ?? []) as any[]) {
-                cashRefundsCents += centsOf(r?.amount);
-            }
-        }
-        if (isOpenOrder(order)) {
-            const balance = balanceOf(order);
-            if (balance > 0) {
-                abiertasCents += balance;
-                abiertasCount++;
-            }
-        }
-    }
-
-    // Tabs left open on earlier days are reported, never part of esperado.
-    const oldest = getBusinessDayWindowUtc(shiftBusinessDate(businessDate, -PENDIENTES_DAYS));
-    const newest = getBusinessDayWindowUtc(shiftBusinessDate(businessDate, -1));
-    const previous = await fetchOrdersInWindow(oldest.start.getTime(), newest.end.getTime());
-
-    let pendientesCents = 0;
-    let pendientesCount = 0;
-    for (const order of previous.orders) {
-        if (!isOpenOrder(order)) continue;
-        const balance = balanceOf(order);
-        if (balance > 0) {
-            pendientesCents += balance;
-            pendientesCount++;
-        }
-    }
-
+    const { orders, truncated } = await fetchToastOrders(businessDate.replace(/-/g, ''));
+    const toast = aggregateToastCaja(orders);
     const movimientos = await netMovimientos(businessDate, now);
 
     return {
-        cashVentasCents, cashRefundsCents,
-        abiertasCents, abiertasCount,
-        pendientesCents, pendientesCount,
+        cashVentasCents: toast.cashVentasCents,
+        cashRefundsCents: toast.cashRefundsCents,
+        abiertasCents: toast.abiertasCents,
+        abiertasCount: toast.abiertasCount,
+        pendientesCents: 0,
+        pendientesCount: 0,
         movimientos,
         computedAt: now,
-        truncated: today.truncated || previous.truncated,
+        truncated,
     };
 }
 
@@ -504,7 +402,7 @@ export type CajaEsperadoResult =
 /**
  * What the boxes should hold right now, for the client to show beside the
  * count. Without a non-anulado APERTURA there is no float, so esperado and
- * referencia are null while the Clover figures still come back.
+ * referencia are null while the Toast figures still come back.
  */
 export async function getCajaEsperado(businessDate?: string): Promise<CajaEsperadoResult> {
     const date = businessDate ?? getBusinessDate();
@@ -539,7 +437,7 @@ export async function getCajaEsperado(businessDate?: string): Promise<CajaEspera
         };
     } catch (e) {
         console.error('Failed to compute caja esperado:', e);
-        return fail('err_clover', `No se pudo consultar Clover: ${e instanceof Error ? e.message : String(e)}`);
+        return fail('err_clover', `No se pudo consultar Toast: ${e instanceof Error ? e.message : String(e)}`);
     }
 }
 
@@ -602,7 +500,7 @@ function validateFirmas(input: CajaCorteInput): Fail | null {
 }
 
 /**
- * Record a corte. Validates, snapshots esperado from Clover and the
+ * Record a corte. Validates, snapshots esperado from Toast and the
  * movimientos net (except at APERTURA, which only sets the float) and writes
  * header, lines and signatures in one transaction.
  */
@@ -641,7 +539,7 @@ export async function createCajaCorte(
         let header: Pick<Prisma.CajaCorteCreateInput, 'esperadoCalcAt' | 'deltaTurnoCents' | 'totalDiffCents' | 'posibleTraslado'>;
 
         if (input.tipo === 'APERTURA') {
-            // The float. Nothing to compare against, so no Clover call.
+            // The float. Nothing to compare against, so no Toast call.
             lineas = [blancaIn, negraIn].map(l => ({
                 caja: l.caja, contadoCents: l.contadoCents, motivo: motivoOf(l),
             }));
@@ -657,7 +555,7 @@ export async function createCajaCorte(
                 snap = await computeEsperado(businessDate, new Date());
             } catch (e) {
                 console.error('Failed to compute caja esperado:', e);
-                return fail('err_clover', `No se pudo consultar Clover: ${e instanceof Error ? e.message : String(e)}`);
+                return fail('err_clover', `No se pudo consultar Toast: ${e instanceof Error ? e.message : String(e)}`);
             }
 
             // BLANCA is firm at every corte. The movimientos net is the one

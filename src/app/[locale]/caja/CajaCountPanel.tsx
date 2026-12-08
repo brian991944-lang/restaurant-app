@@ -41,7 +41,7 @@ type Comparison =
 
 /**
  * The corte form, inline in its tab (no modal, no backdrop, nothing to
- * dismiss). The count is blind: nothing from Clover is shown until both
+ * dismiss). The count is blind: nothing from Toast is shown until both
  * boxes are typed and "Compare" is tapped, and at that point the amounts
  * lock so the comparison and the count stay the same numbers.
  */
