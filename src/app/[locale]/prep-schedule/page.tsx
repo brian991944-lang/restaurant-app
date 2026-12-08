@@ -128,6 +128,8 @@ export default function PrepSchedulePage() {
 
     // Night Shift form state
     const [nightDrafts, setNightDrafts] = useState<Record<string, { selected: boolean, qty: string, userId: string, urgent: boolean }>>({});
+    // Asignar Preps: filter the task list by name (selections live in nightDrafts, so they survive the filter).
+    const [nightSearch, setNightSearch] = useState('');
     const [baseIngredients, setBaseIngredients] = useState<any[]>([]);
 
     const [targetAssignDate, setTargetAssignDate] = useState<string>(() => getNextBusinessDate());
@@ -872,9 +874,14 @@ export default function PrepSchedulePage() {
 
     const renderNightShift = () => {
         const nightCatKey = (cat: string) => cat.trim().toLowerCase();
+        const nightFold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const nightQuery = nightFold(nightSearch.trim());
+        const nightAssignable = prepItems
+            .filter(item => !(item.category?.name || 'Uncategorized').toLowerCase().includes('descongelar'));
+        const nightSelectedCount = nightAssignable.filter(item => nightDrafts[item.id]?.selected).length;
         const nightFlatRows = (() => {
-            const filtered = prepItems
-                .filter(item => !(item.category?.name || 'Uncategorized').toLowerCase().includes('descongelar'))
+            const filtered = nightAssignable
+                .filter(item => !nightQuery || nightFold(`${item.name || ''} ${item.nameEs || ''}`).includes(nightQuery))
                 .map(item => ({ item, catName: (item.category?.nameEs || item.category?.name || t('PrepSchedule.uncategorized')).trim() }));
             filtered.sort((a, b) => {
                 const catCmp = nightCatKey(a.catName).localeCompare(nightCatKey(b.catName));
@@ -930,8 +937,52 @@ export default function PrepSchedulePage() {
                         <Check size={18} /> {savingNight ? (locale === 'es' ? 'Guardando…' : 'Saving…') : t('PrepSchedule.save_and_assign')}
                     </button>
                 </div>
+                {!isLoading && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%', maxWidth: '520px' }}>
+                            <Search size={20} color="var(--text-secondary)" style={{ position: 'absolute', left: '14px', pointerEvents: 'none' }} />
+                            <input
+                                type="search"
+                                inputMode="search"
+                                enterKeyHint="search"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                placeholder={t('PrepSchedule.assign_search_placeholder')}
+                                aria-label={t('PrepSchedule.assign_search_placeholder')}
+                                value={nightSearch}
+                                onChange={(e) => setNightSearch(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Escape') setNightSearch(''); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                style={{ width: '100%', height: '48px', padding: '0 3.2rem 0 2.8rem', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '16px', WebkitAppearance: 'none' }}
+                            />
+                            {nightSearch && (
+                                <button
+                                    type="button"
+                                    onClick={() => setNightSearch('')}
+                                    aria-label={t('PrepSchedule.assign_search_clear')}
+                                    title={t('PrepSchedule.assign_search_clear')}
+                                    style={{ position: 'absolute', right: '4px', width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', borderRadius: '10px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                                    <X size={20} />
+                                </button>
+                            )}
+                        </div>
+                        {(nightQuery || nightSelectedCount > 0) && (
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                {nightQuery && <span>{t('PrepSchedule.assign_search_showing', { shown: nightFlatRows.length, total: nightAssignable.length })}</span>}
+                                {nightSelectedCount > 0 && <span>{t('PrepSchedule.assign_selected_count', { count: nightSelectedCount })}</span>}
+                            </div>
+                        )}
+                    </div>
+                )}
                 {isLoading ? (
                     <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>{t('PrepSchedule.loading_tasks')}</div>
+                ) : nightQuery && nightFlatRows.length === 0 ? (
+                    <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+                        <span>{t('PrepSchedule.assign_search_empty', { query: nightSearch.trim() })}</span>
+                        <button type="button" onClick={() => setNightSearch('')} style={{ padding: '0.6rem 1.2rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' }}>
+                            {t('PrepSchedule.assign_search_clear')}
+                        </button>
+                    </div>
                 ) : (
                     <div className="glass-panel table-wrapper-responsive" style={{ overflowX: 'auto', padding: 0 }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
