@@ -9,6 +9,7 @@ import { undoCleaningSession } from '@/app/actions/cleaning';
 import { useState, useEffect, useRef } from 'react';
 import { getDigitalRecipes } from '@/app/actions/recetario';
 import { getDailyPrepTasks, completePrepTask, PrepTask, undoPrepTask, getCompletedPrepLogs, createManualPrepAssignment, deletePrepAssignment, getDefrostingPresets, getAirTightRules, createOrUpdatePrepRule, deleteAirTightRule, applyRulesToCategory } from '@/app/actions/prepSchedule';
+import { getConversionFactor } from '@/lib/conversion';
 import { getAssignmentsForDate, assignNightShiftTasks } from '@/app/actions/nightShift';
 import { getBusinessDate, getBusinessDayOfWeek, getNextBusinessDate } from '@/lib/businessDay';
 import { getRecurringRules, createRecurringRule, deleteRecurringRule, getThawableIngredients } from '@/app/actions/recurringPrep';
@@ -96,6 +97,27 @@ export default function PrepSchedulePage() {
     // Complete Modal State
     const [completeCandidate, setCompleteCandidate] = useState<PrepTask | null>(null);
     const [completeRecommended, setCompleteRecommended] = useState(0);
+    const [completeUnit, setCompleteUnit] = useState('');
+
+    // Units a cook may type the prepared amount in. Only same-kind units, converted into the
+    // item's own unit on save. Portioned items and items set up in units get no choice.
+    const MASS_UNITS = ['Kg', 'Lbs', 'g', 'Solid Oz'];
+    const VOLUME_UNITS = ['L', 'ml', 'Fl Oz'];
+    const unitChoicesFor = (task: PrepTask): string[] => {
+        if (task.isPortioned) return [];
+        const own = (task.metric || '').toLowerCase().trim();
+        const family = ['kg', 'kilograms', 'kilogram', 'lbs', 'lb', 'g', 'grams', 'gram', 'gr', 'solid oz', 'oz'].includes(own) ? MASS_UNITS
+            : ['l', 'liters', 'liter', 'litros', 'litro', 'ml', 'fl oz'].includes(own) ? VOLUME_UNITS : [];
+        if (family.length === 0 || family.some(u => getConversionFactor(u, task.metric) === null)) return [];
+        // The item's own unit keeps its stored spelling ("liters" stays "liters"), so the default option matches.
+        return family.map(u => (getConversionFactor(u, task.metric) === 1 ? task.metric : u));
+    };
+    /** The typed amount expressed in the task's own unit (what inventory and the label use). */
+    const toTaskUnit = (typed: number, task: PrepTask): number => {
+        if (!completeUnit || completeUnit === task.metric) return typed;
+        const factor = getConversionFactor(completeUnit, task.metric);
+        return factor ? Number((typed * factor).toFixed(3)) : typed;
+    };
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
     const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
@@ -379,8 +401,9 @@ export default function PrepSchedulePage() {
         const selectedCooks = [...completionCooks];
 
         // The popup is the only place the prepared amount is typed; no silent fallback to the recommended amount.
-        const actual = parseFloat(actuals[task.ingredientId]);
-        if (isNaN(actual) || actual <= 0) return;
+        const typed = parseFloat(actuals[task.ingredientId]);
+        if (isNaN(typed) || typed <= 0) return;
+        const actual = toTaskUnit(typed, task);
 
         setCompleteCandidate(null);
         setCompletionCooks([]);
@@ -621,6 +644,7 @@ export default function PrepSchedulePage() {
                                                     // The prepared amount is asked in the popup, starting blank every time.
                                                     setActuals(prev => { const n = { ...prev }; delete n[task.ingredientId]; return n; });
                                                     setCompleteRecommended(recommendedTarget);
+                                                    setCompleteUnit(task.metric);
                                                     setCompleteCandidate(task);
                                                     setCompletionCooks([]);
                                                 }} className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1930,8 +1954,20 @@ export default function PrepSchedulePage() {
                                 value={actuals[completeCandidate.ingredientId] || ''}
                                 onChange={(e) => handleActualChange(completeCandidate.ingredientId, e.target.value)}
                                 style={{ width: '130px', height: '48px', padding: '0 0.75rem', border: '1px solid var(--border)', borderRadius: '8px', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '1.2rem', fontWeight: 600, textAlign: 'center' }} />
-                            <span style={{ color: 'var(--text-secondary)' }}>{displayMetric(completeCandidate.metric)}</span>
+                            {unitChoicesFor(completeCandidate).length > 0 ? (
+                                <select aria-label={t('PrepSchedule.th_unit')} value={completeUnit} onChange={(e) => setCompleteUnit(e.target.value)}
+                                    style={{ height: '48px', padding: '0 0.6rem', border: '1px solid var(--border)', borderRadius: '8px', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '1rem' }}>
+                                    {unitChoicesFor(completeCandidate).map(u => <option key={u} value={u}>{displayMetric(u)}</option>)}
+                                </select>
+                            ) : (
+                                <span style={{ color: 'var(--text-secondary)' }}>{displayMetric(completeCandidate.isPortioned ? 'units' : completeCandidate.metric)}</span>
+                            )}
                         </div>
+                        {completeUnit !== completeCandidate.metric && parseFloat(actuals[completeCandidate.ingredientId]) > 0 && unitChoicesFor(completeCandidate).length > 0 && (
+                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 0.4rem 0' }}>
+                                = {toTaskUnit(parseFloat(actuals[completeCandidate.ingredientId]), completeCandidate)} {displayMetric(completeCandidate.metric).toLowerCase()}
+                            </p>
+                        )}
                         <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 1.25rem 0' }}>
                             {t('PrepSchedule.complete_recommended', { amount: completeRecommended, unit: displayMetric(completeCandidate.metric).toLowerCase() })}
                         </p>

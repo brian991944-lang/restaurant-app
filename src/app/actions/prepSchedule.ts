@@ -10,6 +10,8 @@ export interface PrepTask {
     ingredientName: string;
     parentName: string | null;
     metric: string;
+    /** A portioned product (hangs off a PROCESSED item, or is measured in portions): always counted in units. */
+    isPortioned?: boolean;
     category: string;
     assignedAmount: number; // Put by night shift
     recurringAmount: number; // Fixed day of week rule
@@ -214,6 +216,7 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
                 ingredientName: ingredient.name,
                 parentName: (ingredient as any).parent?.name || null,
                 metric: ingredient.metric || 'units',
+                isPortioned: (ingredient as any).parent?.type === 'PROCESSED' || /porci/i.test(ingredient.metric || ''),
                 category: (ingredient as any).category.nameEs || (ingredient as any).category.name,
                 assignedAmount: assignment ? assignment.portionsAssigned : 0,
                 recurringAmount: recurringAmount,
