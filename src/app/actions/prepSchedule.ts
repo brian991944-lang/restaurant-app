@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { unstable_noStore as noStore } from 'next/cache';
 import { revalidatePath } from 'next/cache';
 import { getBusinessDate, getBusinessDayOfWeek, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/lib/businessDay';
+import { isDeepCleanCategory } from '@/lib/deepClean';
 
 export interface PrepTask {
     ingredientId: string;
@@ -40,6 +41,11 @@ export interface PrepTask {
     cleaningRawName?: string | null;
     /** Set when today's completion came from a Hoja de limpieza; undo must reverse the whole session. */
     cleaningSessionId?: string | null;
+    /** Limpieza Profunda: completed with before/after photos, no label, no inventory. */
+    isDeepClean?: boolean;
+    /** Photo thumbnails of today's completion (Limpieza Profunda only). */
+    deepCleanBeforeThumbUrl?: string | null;
+    deepCleanAfterThumbUrl?: string | null;
 }
 
 /**
@@ -247,7 +253,29 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
                 cleaningRawId: ingredient.parentId ? cleaningByProduct.get(ingredient.parentId)?.id ?? null : null,
                 cleaningRawName: ingredient.parentId ? cleaningByProduct.get(ingredient.parentId)?.name ?? null : null,
                 cleaningSessionId: assignment ? sessionByAssignment.get(assignment.id) ?? null : null,
+                isDeepClean: isDeepCleanCategory(ingredient.category?.nameEs) || isDeepCleanCategory(ingredient.category?.name),
             });
+        }
+
+        // Limpieza Profunda photos of today's completions. Read on its own so a
+        // missing PrepTaskPhoto table (before it is created) never empties the list.
+        const deepDoneIds = mergedTasks.filter(t => t.isDeepClean && t.completed && t.assignmentId).map(t => t.assignmentId!);
+        if (deepDoneIds.length > 0) {
+            try {
+                const photos = await prisma.prepTaskPhoto.findMany({
+                    where: { assignmentId: { in: deepDoneIds } },
+                    select: { assignmentId: true, beforeUrl: true, beforeThumbUrl: true, afterUrl: true, afterThumbUrl: true },
+                });
+                const byId = new Map(photos.map(p => [p.assignmentId, p]));
+                for (const t of mergedTasks) {
+                    const p = t.assignmentId ? byId.get(t.assignmentId) : undefined;
+                    if (!p) continue;
+                    t.deepCleanBeforeThumbUrl = p.beforeThumbUrl || p.beforeUrl;
+                    t.deepCleanAfterThumbUrl = p.afterThumbUrl || p.afterUrl;
+                }
+            } catch (e) {
+                console.error('Limpieza Profunda photos not available:', e);
+            }
         }
 
         return mergedTasks;
@@ -337,7 +365,10 @@ export async function completePrepTask(
             include: { category: true }
         });
 
-        if (taskIngredient && taskIngredient.parentId) {
+        // Limpieza Profunda is cleaning, not food: it never moves inventory.
+        const isDeepClean = isDeepCleanCategory(taskIngredient?.category?.nameEs) || isDeepCleanCategory(taskIngredient?.category?.name);
+
+        if (taskIngredient && taskIngredient.parentId && !isDeepClean) {
             const taskName = (taskIngredient.name || '').toLowerCase();
             const baseIngredientId = taskIngredient.parentId;
 
@@ -433,7 +464,9 @@ export async function undoPrepTask(
             include: { category: true }
         });
 
-        if (taskIngredient && taskIngredient.parentId) {
+        const isDeepCleanUndo = isDeepCleanCategory(taskIngredient?.category?.nameEs) || isDeepCleanCategory(taskIngredient?.category?.name);
+
+        if (taskIngredient && taskIngredient.parentId && !isDeepCleanUndo) {
             const taskName = (taskIngredient.name || '').toLowerCase();
             const baseIngredientId = taskIngredient.parentId;
 

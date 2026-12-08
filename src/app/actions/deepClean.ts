@@ -1,0 +1,218 @@
+'use server';
+
+import prisma from '@/lib/prisma';
+import { unstable_noStore as noStore } from 'next/cache';
+import { getBusinessDate, getScheduleWindowUtc } from '@/lib/businessDay';
+import { completePrepTask, undoPrepTask } from '@/app/actions/prepSchedule';
+import { isDeepCleanCategory } from '@/lib/deepClean';
+
+// Limpieza Profunda: TASK items in the "Limpieza Profunda" category. They are
+// assigned and completed like any prep task, but completing one asks for photo
+// proof (after required, before optional), prints no label and never touches
+// inventory. Photos are uploaded from the tablet to the restaurant-assets bucket;
+// only their URLs come here.
+
+export interface DeepCleanPhotoUrls {
+    beforeUrl?: string | null;
+    beforeThumbUrl?: string | null;
+    afterUrl: string;
+    afterThumbUrl?: string | null;
+}
+
+export interface DeepCleanHistoryEntry {
+    assignmentId: string;
+    ingredientId: string;
+    taskName: string;
+    completedAt: string | null;
+    cookNames: string[];
+    beforeUrl: string | null;
+    beforeThumbUrl: string | null;
+    afterUrl: string | null;
+    afterThumbUrl: string | null;
+}
+
+export interface DeepCleanOverview {
+    tasks: Array<{
+        ingredientId: string;
+        name: string;
+        /** Today's assignment, if the night shift put it on today's list. */
+        todayAssignmentId: string | null;
+        todayDone: boolean;
+        last: DeepCleanHistoryEntry | null;
+    }>;
+    history: DeepCleanHistoryEntry[];
+    /** false until the PrepTaskPhoto table exists in the database. */
+    photosReady: boolean;
+}
+
+const ok = (v: string | null | undefined) => typeof v === 'string' && /^https:\/\//.test(v);
+
+async function deepCleanTasks() {
+    const tasks = await prisma.ingredient.findMany({
+        where: { type: 'TASK', isActive: true },
+        select: { id: true, name: true, nameEs: true, category: { select: { name: true, nameEs: true } } },
+        orderBy: { name: 'asc' },
+    });
+    return tasks.filter(t => isDeepCleanCategory(t.category?.nameEs) || isDeepCleanCategory(t.category?.name));
+}
+
+/** Completes a Limpieza Profunda task with its photos. No label, no inventory. */
+export async function completeDeepCleanTask(
+    ingredientId: string,
+    userIds: string[],
+    photos: DeepCleanPhotoUrls,
+    assignmentId?: string,
+) {
+    try {
+        if (!userIds?.length) return { success: false, error: 'NO_COOKS' };
+        if (!ok(photos?.afterUrl)) return { success: false, error: 'NO_AFTER_PHOTO' };
+
+        const task = await prisma.ingredient.findUnique({
+            where: { id: ingredientId },
+            select: { id: true, category: { select: { name: true, nameEs: true } } },
+        });
+        if (!task || !(isDeepCleanCategory(task.category?.nameEs) || isDeepCleanCategory(task.category?.name))) {
+            return { success: false, error: 'NOT_DEEP_CLEAN' };
+        }
+
+        // Reuse today's open assignment when the task was put on today's list.
+        let targetId = assignmentId;
+        if (!targetId) {
+            const { start, end } = getScheduleWindowUtc(getBusinessDate(new Date()));
+            const open = await prisma.prepAssignment.findFirst({
+                where: { ingredientId, completed: false, schedule: { date: { gte: start, lte: end } } },
+                select: { id: true },
+            });
+            targetId = open?.id;
+        }
+
+        const before = new Date();
+        const res = await completePrepTask(ingredientId, 1, userIds, targetId, 'Limpieza profunda (con fotos)');
+        if (!res.success) return res;
+
+        if (!targetId) {
+            const created = await prisma.prepAssignment.findFirst({
+                where: { ingredientId, completed: true, completedAt: { gte: before } },
+                orderBy: { completedAt: 'desc' },
+                select: { id: true },
+            });
+            targetId = created?.id;
+        }
+        if (!targetId) return { success: false, error: 'NO_ASSIGNMENT' };
+
+        const data = {
+            ingredientId,
+            beforeUrl: ok(photos.beforeUrl) ? photos.beforeUrl! : null,
+            beforeThumbUrl: ok(photos.beforeThumbUrl) ? photos.beforeThumbUrl! : null,
+            afterUrl: photos.afterUrl,
+            afterThumbUrl: ok(photos.afterThumbUrl) ? photos.afterThumbUrl! : null,
+        };
+        await prisma.prepTaskPhoto.upsert({
+            where: { assignmentId: targetId },
+            create: { assignmentId: targetId, ...data },
+            update: data,
+        });
+        return { success: true, assignmentId: targetId };
+    } catch (error) {
+        console.error('Failed to complete deep clean task:', error);
+        return { success: false, error: 'Database error' };
+    }
+}
+
+/** Reopens a Limpieza Profunda task and drops its photo record. */
+export async function undoDeepCleanTask(ingredientId: string, assignmentId: string) {
+    try {
+        const res = await undoPrepTask(ingredientId, 1, assignmentId);
+        if (!res.success) return res;
+        await prisma.prepTaskPhoto.deleteMany({ where: { assignmentId } }).catch(() => undefined);
+        return { success: true };
+    } catch (error) {
+        console.error('Failed to undo deep clean task:', error);
+        return { success: false, error: 'Database error' };
+    }
+}
+
+/** Photos for a set of assignments (today's list). Empty if the table is not there yet. */
+export async function getDeepCleanPhotos(assignmentIds: string[]) {
+    noStore();
+    if (assignmentIds.length === 0) return {} as Record<string, DeepCleanPhotoUrls>;
+    try {
+        const rows = await prisma.prepTaskPhoto.findMany({ where: { assignmentId: { in: assignmentIds } } });
+        const out: Record<string, DeepCleanPhotoUrls> = {};
+        for (const r of rows) out[r.assignmentId] = r;
+        return out;
+    } catch {
+        return {} as Record<string, DeepCleanPhotoUrls>;
+    }
+}
+
+/** The Limpieza Profunda tab: every task with its last cleaning, and recent history with photos. */
+export async function getDeepCleanOverview(): Promise<DeepCleanOverview> {
+    noStore();
+    try {
+        const tasks = await deepCleanTasks();
+        const ids = tasks.map(t => t.id);
+        const { start, end } = getScheduleWindowUtc(getBusinessDate(new Date()));
+
+        const [completed, today] = await Promise.all([
+            prisma.prepAssignment.findMany({
+                where: { ingredientId: { in: ids }, completed: true, completedAt: { not: null } },
+                orderBy: { completedAt: 'desc' },
+                take: 60,
+                select: {
+                    id: true, ingredientId: true, completedAt: true,
+                    completedByCooks: { select: { user: { select: { name: true } } } },
+                    user: { select: { name: true } },
+                },
+            }),
+            prisma.prepAssignment.findMany({
+                where: { ingredientId: { in: ids }, schedule: { date: { gte: start, lte: end } } },
+                select: { id: true, ingredientId: true, completed: true },
+            }),
+        ]);
+
+        let photosReady = true;
+        const photoByAssignment = new Map<string, Awaited<ReturnType<typeof prisma.prepTaskPhoto.findMany>>[number]>();
+        try {
+            const photos = await prisma.prepTaskPhoto.findMany({ where: { assignmentId: { in: completed.map(c => c.id) } } });
+            for (const p of photos) photoByAssignment.set(p.assignmentId, p);
+        } catch {
+            photosReady = false;
+        }
+
+        const nameById = new Map(tasks.map(t => [t.id, t.nameEs || t.name]));
+        const history: DeepCleanHistoryEntry[] = completed.map(a => {
+            const p = photoByAssignment.get(a.id);
+            const cooks = a.completedByCooks.map(c => c.user?.name).filter((n): n is string => !!n);
+            return {
+                assignmentId: a.id,
+                ingredientId: a.ingredientId,
+                taskName: nameById.get(a.ingredientId) ?? '',
+                completedAt: a.completedAt ? a.completedAt.toISOString() : null,
+                cookNames: cooks.length ? cooks : (a.user?.name && a.user.name !== 'Any Cook' ? [a.user.name] : []),
+                beforeUrl: p?.beforeUrl ?? null,
+                beforeThumbUrl: p?.beforeThumbUrl ?? null,
+                afterUrl: p?.afterUrl ?? null,
+                afterThumbUrl: p?.afterThumbUrl ?? null,
+            };
+        });
+
+        return {
+            tasks: tasks.map(t => {
+                const todays = today.filter(a => a.ingredientId === t.id);
+                return {
+                    ingredientId: t.id,
+                    name: t.nameEs || t.name,
+                    todayAssignmentId: todays.find(a => !a.completed)?.id ?? todays[0]?.id ?? null,
+                    todayDone: todays.some(a => a.completed),
+                    last: history.find(h => h.ingredientId === t.id) ?? null,
+                };
+            }),
+            history,
+            photosReady,
+        };
+    } catch (error) {
+        console.error('Failed to load deep clean overview:', error);
+        return { tasks: [], history: [], photosReady: false };
+    }
+}

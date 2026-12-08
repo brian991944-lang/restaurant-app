@@ -590,9 +590,28 @@ model PrepAssignment {
   user            User                        @relation(fields: [userId], references: [id])
   ingredient      Ingredient                  @relation(fields: [ingredientId], references: [id])
   completedByCooks PrepAssignmentCompletedBy[]
+  photo            PrepTaskPhoto?
 
   @@index([scheduleId])
   @@index([ingredientId])
+}
+
+// Limpieza Profunda: photo proof of one completed deep-cleaning task. The after
+// photo is required, the before photo optional. Files live in the
+// restaurant-assets bucket under limpieza-profunda/ (JPEG, ~1600 px, plus a small
+// thumb for lists, to keep storage egress low).
+model PrepTaskPhoto {
+  id             String         @id @default(cuid())
+  assignmentId   String         @unique
+  ingredientId   String
+  beforeUrl      String?
+  beforeThumbUrl String?
+  afterUrl       String
+  afterThumbUrl  String?
+  createdAt      DateTime       @default(now())
+  assignment     PrepAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([ingredientId, createdAt])
 }
 
 model DropdownOption {

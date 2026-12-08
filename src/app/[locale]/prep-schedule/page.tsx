@@ -1,10 +1,13 @@
 'use client';
 
 import { useTranslations, useLocale } from 'next-intl';
-import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays, Printer } from 'lucide-react';
+import { Calendar, User, ChefHat, Check, Clock, AlertCircle, Repeat, MoonStar, Layers, Users, Trash2, Pencil, Plus, Settings, Snowflake, BookOpen, Search, X, CalendarDays, Printer, Sparkles } from 'lucide-react';
 import WeeklyThawScheduleGrid from '@/components/preparaciones/WeeklyThawScheduleGrid';
 import CleaningSheet from '@/components/preparaciones/CleaningSheet';
 import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
+import DeepCleanCompleteModal from '@/components/preparaciones/DeepCleanCompleteModal';
+import DeepCleanTab, { DeepCleanThumbs, DeepCleanPhotoViewer } from '@/components/preparaciones/DeepCleanTab';
+import { undoDeepCleanTask } from '@/app/actions/deepClean';
 import { undoCleaningSession } from '@/app/actions/cleaning';
 import { useState, useEffect, useRef } from 'react';
 import { getDigitalRecipes } from '@/app/actions/recetario';
@@ -42,7 +45,7 @@ export default function PrepSchedulePage() {
     const { isAdmin } = useAdmin();
 
     // Tab State
-    const [activeTab, setActiveTab] = useState<'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule'>('morning');
+    const [activeTab, setActiveTab] = useState<'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule' | 'deepclean'>('morning');
     const [morningDate, setMorningDate] = useState<Date>(new Date());
 
     // Data States
@@ -122,6 +125,9 @@ export default function PrepSchedulePage() {
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
     const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
+    // Limpieza Profunda: Completar asks for photos instead of an amount, and prints no label.
+    const [deepCleanCandidate, setDeepCleanCandidate] = useState<PrepTask | null>(null);
+    const [deepCleanViewing, setDeepCleanViewing] = useState<PrepTask | null>(null);
 
     const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
     const [isTodayTasks, setIsTodayTasks] = useState(false);
@@ -252,7 +258,7 @@ export default function PrepSchedulePage() {
         }
     }, [targetAssignDate]);
 
-    const loadDataForTab = async (tab: 'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule') => {
+    const loadDataForTab = async (tab: 'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule' | 'deepclean') => {
         const viewKey = tab === 'night' ? `night:${targetAssignDate}` : tab;
         // First visit shows the loading message; later visits keep the current
         // rows visible while fresh data loads in the background.
@@ -452,7 +458,9 @@ export default function PrepSchedulePage() {
             return;
         }
 
-        const res = await undoPrepTask(task.ingredientId, actual, task.assignmentId);
+        const res = task.isDeepClean && task.assignmentId
+            ? await undoDeepCleanTask(task.ingredientId, task.assignmentId)
+            : await undoPrepTask(task.ingredientId, actual, task.assignmentId);
         if (res.success) {
             setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
@@ -596,14 +604,16 @@ export default function PrepSchedulePage() {
                                             </div>
                                         </td>
                                         <td style={{ padding: '0.8rem 1rem', textAlign: 'center' }}>
-                                            <span style={{ fontSize: '1rem', fontWeight: 'bold', color: task.isEmergency ? '#ff4d4f' : 'var(--accent-primary)' }}>{recommendedTarget}</span>
+                                            <span style={{ fontSize: '1rem', fontWeight: 'bold', color: task.isEmergency ? '#ff4d4f' : 'var(--accent-primary)' }}>{task.isDeepClean && !recommendedTarget ? '—' : recommendedTarget}</span>
                                             <span className="show-on-tablet" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginLeft: '0.4rem', fontWeight: 'normal' }}>{task.batchSize ? t('PrepSchedule.batch_unit') : displayMetric(task.metric)}</span>
                                             {task.batchSize && recommendedTarget > 0 ? (
                                                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>{batchEquals(task, recommendedTarget)}</div>
                                             ) : null}
                                         </td>
                                         <td style={{ padding: '0.8rem 1rem', textAlign: 'center' }}>
-                                            {isDone ? (
+                                            {isDone && task.isDeepClean ? (
+                                                <Check size={20} color="var(--success)" style={{ verticalAlign: 'middle' }} />
+                                            ) : isDone ? (
                                                 <>
                                                     <span style={{ fontSize: '1rem', fontWeight: 'bold', color: 'var(--success)' }}>{task.actualAmount}</span>
                                                     {task.batchSize && task.actualAmount ? (
@@ -639,7 +649,10 @@ export default function PrepSchedulePage() {
                                                 <div className="spinner" style={{ width: '20px', height: '20px', margin: '0 auto', borderTopColor: 'var(--accent-primary)' }} />
                                             ) : isDone ? (
                                                 <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', justifyContent: 'center' }}>
-                                                    {/* Etiqueta: print (or reprint) the label of a task already completed today. */}
+                                                    {task.isDeepClean ? (
+                                                        <DeepCleanThumbs size={40} beforeThumbUrl={task.deepCleanBeforeThumbUrl ?? null} afterThumbUrl={task.deepCleanAfterThumbUrl ?? null} onOpen={() => setDeepCleanViewing(task)} />
+                                                    ) : (
+                                                    /* Etiqueta: print (or reprint) the label of a task already completed today. */
                                                     <button
                                                         aria-label={t('PrepSchedule.label_btn')}
                                                         title={t('PrepSchedule.label_btn')}
@@ -652,6 +665,7 @@ export default function PrepSchedulePage() {
                                                         <Printer size={16} />
                                                         <span className="hide-on-tablet">{t('PrepSchedule.label_btn')}</span>
                                                     </button>
+                                                    )}
                                                     <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                         <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
                                                         <span className="show-on-tablet"><X size={16} /></span>
@@ -661,6 +675,7 @@ export default function PrepSchedulePage() {
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                                                     <button onClick={() => {
                                                     if (task.cleaningRawId) { setCleaningRawId(task.cleaningRawId); return; }
+                                                    if (task.isDeepClean) { setDeepCleanCandidate(task); return; }
                                                     // The prepared amount is asked in the popup, starting blank every time.
                                                     setActuals(prev => { const n = { ...prev }; delete n[task.ingredientId]; return n; });
                                                     setCompleteRecommended(recommendedTarget);
@@ -1919,6 +1934,12 @@ export default function PrepSchedulePage() {
                         <Snowflake size={20} color={activeTab === 'defrosting' ? '#3b82f6' : 'inherit'} />
                         {t('PrepSchedule.tab_defrosting')}
                     </button>
+                    <button
+                        onClick={() => setActiveTab('deepclean')}
+                        style={{ flex: 1, padding: '1.2rem', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.5rem', background: 'transparent', border: 'none', borderBottom: activeTab === 'deepclean' ? '2px solid #14b8a6' : '2px solid transparent', color: activeTab === 'deepclean' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: activeTab === 'deepclean' ? 600 : 400, fontSize: '1.1rem', cursor: 'pointer', transition: 'all 0.2s' }}>
+                        <Sparkles size={20} color={activeTab === 'deepclean' ? '#14b8a6' : 'inherit'} />
+                        {t('DeepClean.tab')}
+                    </button>
                     {isAdmin && (
                         <>
                             <button
@@ -1958,6 +1979,7 @@ export default function PrepSchedulePage() {
                     {activeTab === 'team' && renderTeamAndTasks()}
                     {activeTab === 'defrosting' && renderDefrostingStation()}
                     {activeTab === 'thawschedule' && <WeeklyThawScheduleGrid />}
+                    {activeTab === 'deepclean' && <DeepCleanTab cooks={prepUsers} />}
                 </div>
 
             </div>
@@ -2066,6 +2088,34 @@ export default function PrepSchedulePage() {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {deepCleanCandidate && (
+                <DeepCleanCompleteModal
+                    ingredientId={deepCleanCandidate.ingredientId}
+                    taskName={deepCleanCandidate.ingredientName}
+                    assignmentId={deepCleanCandidate.assignmentId}
+                    cooks={prepUsers}
+                    onClose={() => setDeepCleanCandidate(null)}
+                    onDone={({ assignmentId, cookNames, beforeThumbUrl, afterThumbUrl }) => {
+                        const id = deepCleanCandidate.ingredientId;
+                        const done = (t: PrepTask): PrepTask => t.ingredientId === id
+                            ? { ...t, completed: true, actualAmount: 1, completedBy: cookNames, completionCookNames: cookNames ? cookNames.split(', ') : t.completionCookNames, assignmentId: assignmentId ?? t.assignmentId, deepCleanBeforeThumbUrl: beforeThumbUrl, deepCleanAfterThumbUrl: afterThumbUrl }
+                            : t;
+                        setMorningTasks(prev => prev.map(done));
+                        setTomorrowTasks(prev => prev.map(done));
+                        setDeepCleanCandidate(null);
+                    }}
+                />
+            )}
+
+            {deepCleanViewing && (
+                <DeepCleanPhotoViewer
+                    title={deepCleanViewing.ingredientName}
+                    beforeUrl={deepCleanViewing.deepCleanBeforeThumbUrl ? deepCleanViewing.deepCleanBeforeThumbUrl.replace(/-thumb\.jpg$/, '.jpg') : null}
+                    afterUrl={deepCleanViewing.deepCleanAfterThumbUrl ? deepCleanViewing.deepCleanAfterThumbUrl.replace(/-thumb\.jpg$/, '.jpg') : null}
+                    onClose={() => setDeepCleanViewing(null)}
+                />
             )}
 
             {labelQueue.length > 0 && (
