@@ -267,7 +267,7 @@ function timelineOf(cortes: Corte[], movs: Mov[]): Entry[] {
 
 /**
  * The Cash Boxes page body: today's three moments as tabs (Opening,
- * Afternoon Shift, Closing), each with its own inline form, what Clover says
+ * Afternoon Shift, Closing), each with its own inline form, what Toast says
  * the boxes should hold right now, and today's movements. Every write goes
  * through a panel or a retry modal; this component only reads, and re-reads
  * after each save or void.
@@ -310,7 +310,7 @@ export default function CajaTab({ staff }: { staff: { id: string; name: string }
         }
     }, []);
 
-    // Non-blocking: the page renders whether or not Clover answers.
+    // Non-blocking: the page renders whether or not Toast answers.
     const loadLive = useCallback(async () => {
         setLive({ status: 'loading' });
         try {

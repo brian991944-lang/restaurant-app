@@ -26,7 +26,7 @@ type Esperado =
 const TIPOS: Tipo[] = ['RETIRO', 'COMPRA', 'INGRESO'];
 const BOXES: Box[] = ['BLANCA', 'NEGRA'];
 
-/** What Clover says should be in `caja` right now, or null without a float yet. */
+/** What Toast says should be in `caja` right now, or null without a float yet. */
 function expectedFor(caja: Box, data: EsperadoOk): number | null {
     return caja === 'BLANCA' ? data.blanca.esperadoCents : data.negra.referenciaCents;
 }
