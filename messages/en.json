@@ -377,6 +377,7 @@
     "defrost_cook1_tab": "Cook 1 (Seafood)",
     "defrost_cook2_tab": "Cook 2 (Chicken/Meats)",
     "no_defrost_for_cook": "No ingredients assigned to Cook {n}. Set the assignment in the Weekly Schedule.",
+    "defrost_stock": "Frozen: {frozen} {metric} · Fridge: {fridge} {metric}",
     "defrost_completed_by": "✅ Completed ({qty} {metric}) - By: {by}",
     "click_autofill": "Click to autofill",
     "label_prep_task": "Prep Task",

@@ -47,6 +47,8 @@ export async function getThawableIngredients() {
             metric: true,
             cookAssignmentOverride: true,
             category: { select: { id: true, name: true, cookAssignment: true } },
+            // The frozen product this task thaws: its stock (frozen / fridge) shows on the row.
+            parent: { select: { metric: true, inventory: { select: { frozenQty: true, thawingQty: true } } } },
         },
         orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }],
     });

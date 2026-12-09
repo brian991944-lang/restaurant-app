@@ -377,6 +377,7 @@
     "defrost_cook1_tab": "Cocinero 1 (Mariscos)",
     "defrost_cook2_tab": "Cocinero 2 (Pollo/Carnes)",
     "no_defrost_for_cook": "No hay ingredientes asignados a Cocinero {n}. Configura la asignación en Programación Semanal.",
+    "defrost_stock": "Congelado: {frozen} {metric} · Nevera: {fridge} {metric}",
     "defrost_completed_by": "✅ Completado ({qty} {metric}) - Por: {by}",
     "click_autofill": "Clic para autocompletar",
     "label_prep_task": "Tarea de Prep",

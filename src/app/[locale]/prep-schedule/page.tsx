@@ -1233,7 +1233,18 @@ export default function PrepSchedulePage() {
 
                                     return (
                                         <tr key={ing.id} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.2s' }}>
-                                            <td style={{ padding: '1rem', fontWeight: 500 }}>{ing.nameEs || taskName}</td>
+                                            <td style={{ padding: '1rem', fontWeight: 500 }}>
+                                                {ing.nameEs || taskName}
+                                                {ing.parent?.inventory && (
+                                                    <div style={{ fontSize: '0.8rem', fontWeight: 400, color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                                                        {t('PrepSchedule.defrost_stock', {
+                                                            frozen: Number((ing.parent.inventory.frozenQty ?? 0).toFixed(2)),
+                                                            fridge: Number((ing.parent.inventory.thawingQty ?? 0).toFixed(2)),
+                                                            metric: displayMetric(ing.parent.metric || ing.metric).toLowerCase(),
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </td>
                                             <td style={{ padding: '1rem' }}>
                                                 <button
                                                     onClick={() => setDefrostQuantities(prev => ({ ...prev, [ing.id]: suggested.toString() }))}
