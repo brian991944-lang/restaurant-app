@@ -1389,6 +1389,7 @@
   "Inventario": {
     "tabList": "Lista",
     "tabMap": "Mapa",
+    "tabSalesToday": "Ventas hoy",
     "tabBoxes": "Tarjetas",
     "tabTable": "Tabla",
     "all": "Todos",

@@ -9,6 +9,7 @@ import Papa from 'papaparse';
 import AddIngredientModal from '@/components/modals/AddIngredientModal';
 import InventarioBoxes from './InventarioBoxes';
 import ConteoSheet from './ConteoSheet';
+import VentasHoy from './VentasHoy';
 import ManageOptionsModal from '@/components/modals/ManageOptionsModal';
 import RecipeBuilderModal from '@/components/modals/RecipeBuilderModal';
 import AdjustStockModal from '@/components/modals/AdjustStockModal';
@@ -81,7 +82,7 @@ const MOCK_PRODUCTION: ProductionSchedule[] = [
 
 export default function InventoryPage() {
     const { isAdmin } = useAdmin();
-    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'MAPA' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('CONTAR');
+    const [activeTab, setActiveTab] = useState<'BOXES' | 'ALL' | 'ALL_INGREDIENTS' | 'CONTAR' | 'MAPA' | 'VENTAS' | 'CATEGORIES' | 'PRODUCTION' | 'PREP_RECIPES'>('CONTAR');
     const tInventario = useTranslations('Inventario');
     const [boxSearch, setBoxSearch] = useState('');
     const [boxGroups, setBoxGroups] = useState<number | null>(null);
@@ -717,6 +718,7 @@ export default function InventoryPage() {
                         {[
                             { id: 'CONTAR', label: tInventario('tabList') },
                             { id: 'MAPA', label: tInventario('tabMap') },
+                            { id: 'VENTAS', label: tInventario('tabSalesToday') },
                             ...(isAdmin ? [
                                 { id: 'ALL_INGREDIENTS', label: tInventario('tabIngredients') },
                                 { id: 'PREP_RECIPES', label: locale === 'es' ? 'Costeo de Receta' : 'Recipe Costing' },
@@ -802,6 +804,10 @@ export default function InventoryPage() {
 
             {(activeTab === 'CONTAR' || activeTab === 'MAPA') && (
                 <ConteoSheet locale={locale === 'en' ? 'en' : 'es'} isAdmin={isAdmin} view={activeTab === 'MAPA' ? 'MAP' : 'LIST'} />
+            )}
+
+            {activeTab === 'VENTAS' && (
+                <VentasHoy locale={locale === 'en' ? 'en' : 'es'} isAdmin={isAdmin} />
             )}
 
             {activeTab === 'ALL' && (

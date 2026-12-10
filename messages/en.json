@@ -1389,6 +1389,7 @@
   "Inventario": {
     "tabList": "List",
     "tabMap": "Map",
+    "tabSalesToday": "Sales today",
     "tabBoxes": "Cards",
     "tabTable": "Table",
     "all": "All",
