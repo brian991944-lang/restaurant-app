@@ -3,7 +3,6 @@
 import prisma from '@/lib/prisma';
 import { PosSource } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
-import { isAdminSession } from '@/lib/adminGuard';
 import { lastToastBusinessDates, dateColumn } from '@/lib/pos/toastBusinessDate';
 import { refreshToastSalesIfStale, toastTodayUpdatedAt } from '@/lib/salon/liveStock';
 import { runToastConsumptionCore } from '@/lib/pos/toastConsumption';
@@ -160,12 +159,11 @@ export async function getVentasHoy(locale: 'es' | 'en' = 'es'): Promise<{ succes
 }
 
 /**
- * Admin: take today's Toast sales out of stock now — the same run the nightly
+ * Anyone in the kitchen view (Brian, Dec 9): take today's Toast sales out of stock now — the same run the nightly
  * close makes (last 3 business days, nothing before the count baseline,
  * thawed stock first, then frozen). Safe to repeat: each sale moves stock once.
  */
 export async function descontarVentasAhora(): Promise<{ success: boolean; error?: string; applied?: number; lines?: number }> {
-    if (!(await isAdminSession())) return { success: false, error: 'Solo un administrador puede descontar ventas.' };
     try {
         const reports = await runToastConsumptionCore(lastToastBusinessDates(3), { dryRun: false });
         revalidatePath('/[locale]/inventory', 'page');

@@ -67,12 +67,10 @@ export default function VentasHoy({ locale, isAdmin }: Props) {
                         style={{ padding: '0.55rem 1rem', borderRadius: '8px', border: '1px solid var(--border)', minHeight: '44px' }}>
                         {loading ? (es ? 'Cargando…' : 'Loading…') : (es ? 'Actualizar' : 'Refresh')}
                     </button>
-                    {isAdmin && (
-                        <button onClick={runNow} disabled={running || loading} className="btn-primary"
-                            style={{ padding: '0.55rem 1rem', borderRadius: '8px', minHeight: '44px' }}>
-                            {running ? (es ? 'Descontando…' : 'Deducting…') : (es ? 'Descontar ventas ahora' : 'Deduct sales now')}
-                        </button>
-                    )}
+                    <button onClick={runNow} disabled={running || loading} className="btn-primary"
+                        style={{ padding: '0.55rem 1rem', borderRadius: '8px', minHeight: '44px' }}>
+                        {running ? (es ? 'Descontando…' : 'Deducting…') : (es ? 'Descontar ventas ahora' : 'Deduct sales now')}
+                    </button>
                 </div>
             </div>
 
