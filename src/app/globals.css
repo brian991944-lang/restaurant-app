@@ -162,7 +162,7 @@ html[data-admin-device] body > * {
   gap: 1.5rem;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1025px) {
   .mobile-header {
     display: none !important;
   }
@@ -227,8 +227,11 @@ html[data-admin-device] body > * {
     padding: 1rem !important;
     width: 50px !important;
   }
+  /* On tablet the top bar's menu button opens the sidebar, so the rail's own
+     collapse button is a second, dead toggle there: hide it. It still shows
+     inside the opened sidebar, where it closes it. */
   .sidebar-container:not(.sidebar-mobile-open) .sidebar-toggle-tablet {
-    justify-content: center !important;
+    display: none !important;
   }
   .sidebar-container:not(.sidebar-mobile-open) .sidebar-bottom-tablet {
     padding: 1.5rem 0 !important;
