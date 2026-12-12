@@ -167,7 +167,9 @@ export async function fetchToastStaff(): Promise<{ guid: string; name: string; j
         if (typeof j?.guid === 'string') titleByGuid.set(j.guid, String(j.title || ''));
     }
     return (Array.isArray(list) ? list : [])
-        .filter(e => typeof e?.guid === 'string' && !e.deleted && !e.deletedDate)
+        // Only `deleted` says an employee is gone: Toast fills deletedDate on
+        // live employees too, so checking it hid everyone but TDS Driver.
+        .filter(e => typeof e?.guid === 'string' && e.deleted !== true)
         .map(e => ({
             guid: e.guid as string,
             name: `${String(e.chosenName || e.firstName || '').trim()} ${String(e.lastName || '').trim()}`.trim(),
