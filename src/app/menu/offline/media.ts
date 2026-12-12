@@ -69,5 +69,7 @@ export function mediaUrlsOf(snapshot: OfflineSnapshot | null, variant: MediaVari
         for (const url of photosOf(item, variant)) urls.add(url);
         if (item.videoUrl) urls.add(item.videoUrl);
     }
+    // The uploaded pop-up image, so it is cached for offline and never evicted.
+    if (snapshot.promo?.imageUrl) urls.add(snapshot.promo.imageUrl);
     return urls;
 }

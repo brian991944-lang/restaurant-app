@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { isSoldOut } from '@/lib/menuSnapshot';
+import { isSoldOut, loadMenuPromo } from '@/lib/menuSnapshot';
 import MenuClient from './MenuClient';
 
 // Read-only public menu. Always render fresh data (avoids build-time DB
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function PublicMenuPage() {
     const now = new Date();
-    const [categories, rows] = await Promise.all([
+    const [categories, rows, promo] = await Promise.all([
         prisma.menuCategory.findMany({
             where: { isActive: true },
             orderBy: { sortOrder: 'asc' },
@@ -57,6 +57,7 @@ export default async function PublicMenuPage() {
                 soldOutAt: true,
             },
         }),
+        loadMenuPromo(),
     ]);
 
     // Same business-date rule as /api/menu/snapshot (isSoldOut), so a guest's
@@ -64,5 +65,5 @@ export default async function PublicMenuPage() {
     // never reaches the client.
     const items = rows.map(({ soldOutAt, ...item }) => ({ ...item, soldOut: isSoldOut(soldOutAt, now) }));
 
-    return <MenuClient categories={categories} items={items} />;
+    return <MenuClient categories={categories} items={items} promo={promo} />;
 }

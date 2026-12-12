@@ -9,7 +9,7 @@ import { coverOf, hasMedia, photosOf, type MediaVariant } from './offline/media'
 import { useOfflineMenu } from './offline/useOfflineMenu';
 import StaffPanel, { formatClock } from './offline/StaffPanel';
 import HolidayPromo from './HolidayPromo';
-import type { MenuCategoryData, MenuItemData, SyncState } from './offline/types';
+import type { MenuCategoryData, MenuItemData, MenuPromoData, SyncState } from './offline/types';
 
 const THEME_STORAGE_KEY = 'fusionista-menu-theme';
 const LANG_STORAGE_KEY = 'fusionista-menu-lang';
@@ -185,16 +185,19 @@ const SUN_REPEATS = 6;
 export default function MenuClient({
     categories: serverCategories,
     items: serverItems,
+    promo: serverPromo,
 }: {
     categories: MenuCategoryData[];
     items: MenuItemData[];
+    promo: MenuPromoData | null;
 }) {
     // Installed app: categories/items come from the IndexedDB snapshot as soon
     // as it is read (offline-capable, never waits for the network). Normal
     // browser tab: the server props, untouched.
-    const { categories, items, standalone, sync, syncNow } = useOfflineMenu({
+    const { categories, items, promo, standalone, sync, syncNow } = useOfflineMenu({
         categories: serverCategories,
         items: serverItems,
+        promo: serverPromo,
     });
     const [lang, setLang] = useState<Lang>('en');
     const [theme, setTheme] = useState<Theme>('light');
@@ -1052,7 +1055,7 @@ export default function MenuClient({
 
             {renderLightbox()}
 
-            <HolidayPromo lang={lang} standalone={standalone} />
+            <HolidayPromo lang={lang} standalone={standalone} promo={promo} />
 
             {standalone && staffOpen && (
                 <StaffPanel sync={sync} onSyncNow={syncNow} onClose={() => setStaffOpen(false)} />

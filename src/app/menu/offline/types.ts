@@ -56,10 +56,24 @@ export type MenuItemData = {
     soldOut?: boolean;
 };
 
+/**
+ * The pop-up the admin uploaded (Menú > Popup iPad). null = nothing uploaded,
+ * so the coded pop-up shows. Mirrors SnapshotPromo in src/lib/menuSnapshot.ts.
+ */
+export type MenuPromoData = {
+    enabled: boolean;
+    imageUrl: string;
+    labelEn: string;
+    labelEs: string;
+    endsAt: string | null;
+};
+
 /** Body of GET /api/menu/snapshot. */
 export type OfflineSnapshot = {
     categories: MenuCategoryData[];
     items: (MenuItemData & { sortOrder: number; soldOut: boolean })[];
+    // Absent on a snapshot an iPad stored before the pop-up existed.
+    promo?: MenuPromoData | null;
 };
 
 /** Body of GET /api/menu/version. */

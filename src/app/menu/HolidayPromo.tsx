@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { MenuPromoData } from './offline/types';
 
 // Christmas Eve takeout bundle — a pop-up over the installed tablet menu.
 //
@@ -13,6 +14,12 @@ import { useEffect, useState } from 'react';
 // at the same table doesn't bring it back). Once closed, a "Christmas Catering"
 // pill in the top-right corner reopens it. It all stops on its own at the order
 // deadline (PROMO_ENDS_AT) — nothing to remember to turn off.
+//
+// Uploaded pop-up: once the admin uploads an image in Menú > Popup iPad, it
+// replaces this coded one. The admin's switch turns it on or off and an
+// optional end time stops it; the timing above (launch, idle, lid, corner
+// pill) is the same, and the pill reads the admin's label. With nothing
+// uploaded (promo null), the coded Nochebuena pop-up below shows as before.
 //
 // Sizing: every length in menu.css's .mp-promo-* rules is a multiple of --pu,
 // one 1024th of the card's width, so the 1024x768 design scales to any tablet
@@ -87,7 +94,11 @@ const PROMO_TEXT: Record<Lang, {
 // Bundle for four / bundle for six, in the same order as PROMO_TEXT.rows.
 const QUANTITIES: [number, number][] = [[2, 3], [2, 3], [2, 3], [2, 3], [4, 6], [2, 4]];
 
-export default function HolidayPromo({ lang, standalone }: { lang: Lang; standalone: boolean }) {
+export default function HolidayPromo({ lang, standalone, promo }: { lang: Lang; standalone: boolean; promo: MenuPromoData | null }) {
+    // Which pop-up runs and until when. 'none' = an uploaded one switched off.
+    const kind: 'coded' | 'upload' | 'none' = !promo ? 'coded' : promo.enabled ? 'upload' : 'none';
+    const parsedEnd = promo?.endsAt ? Date.parse(promo.endsAt) : NaN;
+    const endsAt = kind === 'coded' ? PROMO_ENDS_AT : Number.isFinite(parsedEnd) ? parsedEnd : Infinity;
     const [open, setOpen] = useState(false);
     // True on the tablets (or with ?promo=1) while the promo runs: the pill in
     // the corner is offered whenever the pop-up is closed.
@@ -96,21 +107,27 @@ export default function HolidayPromo({ lang, standalone }: { lang: Lang; standal
     useEffect(() => {
         const preview = new URLSearchParams(window.location.search).get('promo') === '1';
         if (!standalone && !preview) return;
-        if (Date.now() >= PROMO_ENDS_AT) return;
+        if (kind === 'none' || Date.now() >= endsAt) {
+            setActive(false);
+            setOpen(false);
+            return;
+        }
         setActive(true);
         // A beat after launch, so the menu paints first and the pop-up fades in over it.
         const first = window.setTimeout(() => setOpen(true), 400);
         // Stop offering the pill at the deadline even if the app stays open.
-        const end = window.setTimeout(() => {
-            setActive(false);
-            setOpen(false);
-        }, Math.min(PROMO_ENDS_AT - Date.now(), 2 ** 31 - 1));
+        const end = Number.isFinite(endsAt)
+            ? window.setTimeout(() => {
+                setActive(false);
+                setOpen(false);
+            }, Math.min(endsAt - Date.now(), 2 ** 31 - 1))
+            : null;
 
         let timer: number | null = null;
         const arm = () => {
             if (timer !== null) window.clearTimeout(timer);
             timer = window.setTimeout(() => {
-                if (Date.now() < PROMO_ENDS_AT) setOpen(true);
+                if (Date.now() < endsAt) setOpen(true);
             }, IDLE_MS);
         };
         const events = ['pointerdown', 'keydown', 'scroll'] as const;
@@ -129,19 +146,19 @@ export default function HolidayPromo({ lang, standalone }: { lang: Lang; standal
             }
             const slept = hiddenAt !== null ? Date.now() - hiddenAt : 0;
             hiddenAt = null;
-            if (slept >= WAKE_MIN_MS && Date.now() < PROMO_ENDS_AT) setOpen(true);
+            if (slept >= WAKE_MIN_MS && Date.now() < endsAt) setOpen(true);
             arm();
         };
         document.addEventListener('visibilitychange', onVisibility);
 
         return () => {
             window.clearTimeout(first);
-            window.clearTimeout(end);
+            if (end !== null) window.clearTimeout(end);
             if (timer !== null) window.clearTimeout(timer);
             events.forEach(e => window.removeEventListener(e, arm));
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [standalone]);
+    }, [standalone, kind, endsAt]);
 
     // Same pattern as the dish lightbox: lock the page behind, close on Escape.
     useEffect(() => {
@@ -159,13 +176,30 @@ export default function HolidayPromo({ lang, standalone }: { lang: Lang; standal
     }, [open]);
 
     const t = PROMO_TEXT[lang];
-    if (!active) return null;
+    if (!active || kind === 'none') return null;
+    const uploaded = kind === 'upload' && promo ? promo : null;
+    const label = uploaded ? (lang === 'es' ? uploaded.labelEs : uploaded.labelEn) || t.reopen : t.reopen;
     if (!open) {
         return (
             <button className="mp-promo-reopen" onClick={() => setOpen(true)}>
                 <span className="mp-promo-reopen-star" aria-hidden="true">✦</span>
-                {t.reopen}
+                {label}
             </button>
+        );
+    }
+
+    if (uploaded) {
+        return (
+            <div className="mp-promo" role="dialog" aria-modal="true" aria-label={label} onClick={() => setOpen(false)}>
+                <div className="mp-promo-upload" onClick={e => e.stopPropagation()}>
+                    <img className="mp-promo-upload-img" src={uploaded.imageUrl} alt={label} />
+                    <button className="mp-promo-close" onClick={() => setOpen(false)} aria-label={t.close}>
+                        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                            <path d="M4 4l12 12M16 4L4 16" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
         );
     }
 

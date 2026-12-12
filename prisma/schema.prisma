@@ -344,6 +344,19 @@ model MenuPublishState {
   updatedAt  DateTime @updatedAt
 }
 
+// The iPad menu pop-up the admin uploads (Menú > Popup iPad). One row, id 1.
+// Until an image is uploaded the coded Nochebuena pop-up shows; once one is,
+// it replaces that pop-up and `enabled` switches it on or off.
+model MenuPromo {
+  id        Int       @id @default(1)
+  enabled   Boolean   @default(false)
+  imageUrl  String?
+  labelEn   String    @default("Christmas Catering")
+  labelEs   String    @default("Catering de Navidad")
+  endsAt    DateTime?
+  updatedAt DateTime  @default(now()) @updatedAt
+}
+
 model MenuItemModifier {
   id               String @id @default(cuid())
   menuItemId       String

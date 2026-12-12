@@ -74,10 +74,35 @@ export type SnapshotItem = {
     soldOut: boolean;
 };
 
+// The uploaded iPad pop-up. null = nothing uploaded yet (the coded pop-up in
+// src/app/menu/HolidayPromo.tsx shows instead). With an image, `enabled` is
+// the admin's on/off switch and endsAt (ISO) an optional stop time.
+export type SnapshotPromo = {
+    enabled: boolean;
+    imageUrl: string;
+    labelEn: string;
+    labelEs: string;
+    endsAt: string | null;
+};
+
 export type MenuSnapshot = {
     categories: SnapshotCategory[];
     items: SnapshotItem[];
+    promo: SnapshotPromo | null;
 };
+
+/** The MenuPromo row as guests may see it (field by field), or null. */
+export async function loadMenuPromo(): Promise<SnapshotPromo | null> {
+    const row = await prisma.menuPromo.findUnique({ where: { id: 1 } });
+    if (!row || !row.imageUrl) return null;
+    return {
+        enabled: row.enabled,
+        imageUrl: row.imageUrl,
+        labelEn: row.labelEn,
+        labelEs: row.labelEs,
+        endsAt: row.endsAt ? row.endsAt.toISOString() : null,
+    };
+}
 
 /**
  * Sold out = the mark was set on the CURRENT business date. Uses the same
@@ -95,7 +120,7 @@ export function isSoldOut(soldOutAt: Date | null, now: Date = new Date()): boole
  * two loads of identical content produce byte-identical JSON and hashes.
  */
 export async function loadMenuSnapshot(now: Date = new Date()): Promise<MenuSnapshot> {
-    const [categories, items] = await Promise.all([
+    const [categories, items, promo] = await Promise.all([
         prisma.menuCategory.findMany({
             where: { isActive: true },
             orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
@@ -142,9 +167,11 @@ export async function loadMenuSnapshot(now: Date = new Date()): Promise<MenuSnap
                 soldOutAt: true,
             },
         }),
+        loadMenuPromo(),
     ]);
 
     return {
+        promo,
         categories: categories.map(c => ({
             id: c.id,
             nameEn: c.nameEn,
@@ -219,6 +246,7 @@ function sha256(s: string): string {
 /** SHA-256 of the snapshot with sold-out state stripped from every item. */
 export function dataHashOf(snapshot: MenuSnapshot): string {
     const withoutSoldOut = {
+        promo: snapshot.promo,
         categories: snapshot.categories,
         items: snapshot.items.map(({ soldOut: _soldOut, ...rest }) => rest),
     };

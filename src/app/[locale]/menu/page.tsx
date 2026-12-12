@@ -17,8 +17,9 @@ import { getBusinessDate } from '@/lib/businessDay';
 import ItemEditorModal from './ItemEditorModal';
 import CostosTab from './CostosTab';
 import MapeoToastTab from './MapeoToastTab';
+import PromoTab from './PromoTab';
 
-type TabId = 'categorias' | 'platos' | 'costos' | 'mapeo-toast';
+type TabId = 'categorias' | 'platos' | 'costos' | 'mapeo-toast' | 'popup';
 
 const UNCATEGORIZED = '__none__';
 
@@ -283,6 +284,7 @@ export default function MenuAdminPage() {
                 <button onClick={() => setActiveTab('categorias')} style={tabStyle('categorias')}>Categorías</button>
                 <button onClick={() => setActiveTab('costos')} style={tabStyle('costos')}>Costos y Recetas</button>
                 <button onClick={() => setActiveTab('mapeo-toast')} style={tabStyle('mapeo-toast')}>Mapeo Toast</button>
+                <button onClick={() => setActiveTab('popup')} style={tabStyle('popup')}>Popup iPad</button>
             </div>
 
             {/* ============ CATEGORÍAS TAB ============ */}
@@ -535,6 +537,8 @@ export default function MenuAdminPage() {
             {activeTab === 'costos' && <CostosTab />}
 
             {activeTab === 'mapeo-toast' && <MapeoToastTab />}
+
+            {activeTab === 'popup' && <PromoTab />}
 
             {/* Category create/edit modal */}
             {categoryModal.open && (
