@@ -29,6 +29,8 @@ export type AuditSheetItem = {
     categoryName: string | null;
     categoryNameEs: string | null;
     lastQty: number | null;
+    /** Live stock right now: Inventory.frozenQty + thawingQty (what Sales today shows). Can be negative. */
+    stock: number;
 };
 
 export type AuditSheetEquipment = {
@@ -59,6 +61,7 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                         id: true, name: true, nameEs: true, metric: true,
                         parent: { select: { name: true, nameEs: true } },
                         category: { select: { name: true, nameEs: true } },
+                        inventory: { select: { frozenQty: true, thawingQty: true } },
                     },
                 },
             },
@@ -92,6 +95,7 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                         parentName: i.parent?.name ?? null, parentNameEs: i.parent?.nameEs ?? null,
                         categoryName: i.category?.name ?? null, categoryNameEs: i.category?.nameEs ?? null,
                         lastQty: lastQty.get(i.id) ?? null,
+                        stock: (i.inventory?.frozenQty ?? 0) + (i.inventory?.thawingQty ?? 0),
                     })),
                 })),
                 lastCount: last

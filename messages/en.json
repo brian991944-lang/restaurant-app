@@ -1366,6 +1366,7 @@
     "emptySection": "No items assigned yet.",
     "neverCounted": "No previous count",
     "lastQty": "Last count: {qty} {unit}",
+    "stockNow": "Stock right now (after Toast sales)",
     "placeholder": "Count",
     "storedIn": "Where {name} is stored",
     "doNotCount": "Do not count",

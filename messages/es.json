@@ -1366,6 +1366,7 @@
     "emptySection": "Sin artículos asignados todavía.",
     "neverCounted": "Sin conteo anterior",
     "lastQty": "Último conteo: {qty} {unit}",
+    "stockNow": "Stock ahora (después de las ventas de Toast)",
     "placeholder": "Contar",
     "storedIn": "Dónde se guarda {name}",
     "doNotCount": "No contar",

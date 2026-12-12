@@ -11,7 +11,8 @@ import { unitLabel } from '@/lib/purchaseUnits';
 // / freezer a section header with every item under its one home. Mapa: an
 // Afuera / Adentro switch, one tile per fridge, and the tapped fridge's items. Type a number per item
 // ("40+12" adds up, for an item split across two places) and save. Capture
-// only — saving never changes stock. Admins can also add an item to a section
+// only — saving never changes stock. Outside a count each row shows live stock
+// (Inventory frozen + thawing, as Ventas hoy does) with the last count underneath. Admins can also add an item to a section
 // or change where an item is counted. No backdrop-filter / transform / filter /
 // perspective / will-change here.
 //
@@ -313,8 +314,10 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                                         </span>
                                     </>
                                 ) : (
-                                    <span style={{ minWidth: '110px', textAlign: 'right', fontSize: '1.05rem', fontWeight: 600 }}>
-                                        {item.lastQty === null ? '—' : `${fmt(item.lastQty)} ${unitLabel(item.metric, locale)}`}
+                                    // Live stock (count minus Toast sales since), same number as Ventas hoy.
+                                    // Below zero shows in red: more was sold than was counted, so it needs a recount.
+                                    <span title={t('stockNow')} style={{ minWidth: '110px', textAlign: 'right', fontSize: '1.05rem', fontWeight: 600, color: item.stock < 0 ? 'var(--danger)' : undefined }}>
+                                        {`${fmt(item.stock)} ${unitLabel(item.metric, locale)}`}
                                     </span>
                                 )}
                             </div>
