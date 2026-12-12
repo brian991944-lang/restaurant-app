@@ -5,9 +5,9 @@ import type { MenuPromoData } from './offline/types';
 
 // Christmas Eve takeout bundle — a pop-up over the installed tablet menu.
 //
-// Who sees it: only the installed (standalone) iPads on the floor. A guest's
-// phone and the website embed never do. Add ?promo=1 to /menu to preview it in
-// any browser tab.
+// Who sees it: everyone who opens /menu, on the installed iPads and in any
+// browser (computers and phones). The admin's on/off switch and end time, or
+// the coded deadline, are the only gates.
 // When: at launch, and again once the tablet has sat untouched for IDLE_MS, so
 // the next table that picks it up sees it, and again when the folio lid is
 // opened after the iPad slept for at least WAKE_MIN_MS (a quick close-and-open
@@ -100,13 +100,11 @@ export default function HolidayPromo({ lang, standalone, promo }: { lang: Lang; 
     const parsedEnd = promo?.endsAt ? Date.parse(promo.endsAt) : NaN;
     const endsAt = kind === 'coded' ? PROMO_ENDS_AT : Number.isFinite(parsedEnd) ? parsedEnd : Infinity;
     const [open, setOpen] = useState(false);
-    // True on the tablets (or with ?promo=1) while the promo runs: the pill in
-    // the corner is offered whenever the pop-up is closed.
+    // True while the promo runs: the pill in the corner is offered whenever
+    // the pop-up is closed.
     const [active, setActive] = useState(false);
 
     useEffect(() => {
-        const preview = new URLSearchParams(window.location.search).get('promo') === '1';
-        if (!standalone && !preview) return;
         if (kind === 'none' || Date.now() >= endsAt) {
             setActive(false);
             setOpen(false);
