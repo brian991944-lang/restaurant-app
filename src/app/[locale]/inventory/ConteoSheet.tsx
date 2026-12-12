@@ -333,8 +333,9 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                                         <span title={t('stockNow')} style={{ fontSize: '1.05rem', fontWeight: 600, color: item.stock < 0 ? 'var(--danger)' : undefined }}>
                                             {`${fmt(item.stock)} ${unitLabel(item.metric, locale)}`}
                                         </span>
-                                        {/* Frozen items: how much is still frozen and how much is already thawed in the fridge. */}
-                                        {item.trackFreezer && (
+                                        {/* Frozen items kept in a freezer: how much is still frozen and how much is already thawed in the fridge.
+                                            Items whose home is a fridge (carnes, Brian Dec 11: "shouldn't be ever frozen") show the total only. */}
+                                        {item.trackFreezer && eq.isFreezer && (
                                             <span style={{ display: 'flex', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600 }}>
                                                 <span className="cnt-where frz"><Snowflake size={12} aria-hidden />{t('frozenQty', { qty: fmt(item.frozen) })}</span>
                                                 <span className="cnt-where fri"><Refrigerator size={12} aria-hidden />{t('fridgeQty', { qty: fmt(item.fridge) })}</span>
