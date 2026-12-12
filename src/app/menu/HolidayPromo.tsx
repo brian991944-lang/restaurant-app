@@ -8,7 +8,10 @@ import { useEffect, useState } from 'react';
 // phone and the website embed never do. Add ?promo=1 to /menu to preview it in
 // any browser tab.
 // When: at launch, and again once the tablet has sat untouched for IDLE_MS, so
-// the next table that picks it up sees it. It stops on its own at the order
+// the next table that picks it up sees it, and again when the folio lid is
+// opened after the iPad slept for at least WAKE_MIN_MS (a quick close-and-open
+// at the same table doesn't bring it back). Once closed, a "Christmas Catering"
+// pill in the top-right corner reopens it. It all stops on its own at the order
 // deadline (PROMO_ENDS_AT) — nothing to remember to turn off.
 //
 // Sizing: every length in menu.css's .mp-promo-* rules is a multiple of --pu,
@@ -16,6 +19,7 @@ import { useEffect, useState } from 'react';
 // without a transform (see the house rule on transforms above modals).
 const PROMO_ENDS_AT = Date.parse('2026-12-23T12:00:00-05:00');
 const IDLE_MS = 5 * 60 * 1000;
+const WAKE_MIN_MS = 2 * 60 * 1000;
 
 type Lang = 'en' | 'es';
 
@@ -24,7 +28,7 @@ const PROMO_TEXT: Record<Lang, {
     forFour: string; forSix: string; dinner: string; perPerson: string;
     rows: string[]; note: string; pill: string;
     toOrder: string; call: string; swap: string; more: string; close: string;
-    logoAlt: string;
+    logoAlt: string; reopen: string;
 }> = {
     en: {
         eyebrow: 'Christmas Eve takeout / December 24 pickup',
@@ -50,6 +54,7 @@ const PROMO_TEXT: Record<Lang, {
         more: 'More than six guests? Call us for a custom order.',
         close: 'Close',
         logoAlt: 'Fusionista — Modern Peruvian Cuisine',
+        reopen: 'Christmas Catering',
     },
     es: {
         eyebrow: 'Nochebuena para llevar / Recojo el 24 de diciembre',
@@ -75,6 +80,7 @@ const PROMO_TEXT: Record<Lang, {
         more: '¿Más de seis personas? Llámanos para un pedido a medida.',
         close: 'Cerrar',
         logoAlt: 'Fusionista — Cocina Peruana Moderna',
+        reopen: 'Catering de Navidad',
     },
 };
 
@@ -83,13 +89,22 @@ const QUANTITIES: [number, number][] = [[2, 3], [2, 3], [2, 3], [2, 3], [4, 6], 
 
 export default function HolidayPromo({ lang, standalone }: { lang: Lang; standalone: boolean }) {
     const [open, setOpen] = useState(false);
+    // True on the tablets (or with ?promo=1) while the promo runs: the pill in
+    // the corner is offered whenever the pop-up is closed.
+    const [active, setActive] = useState(false);
 
     useEffect(() => {
         const preview = new URLSearchParams(window.location.search).get('promo') === '1';
         if (!standalone && !preview) return;
         if (Date.now() >= PROMO_ENDS_AT) return;
+        setActive(true);
         // A beat after launch, so the menu paints first and the pop-up fades in over it.
         const first = window.setTimeout(() => setOpen(true), 400);
+        // Stop offering the pill at the deadline even if the app stays open.
+        const end = window.setTimeout(() => {
+            setActive(false);
+            setOpen(false);
+        }, Math.min(PROMO_ENDS_AT - Date.now(), 2 ** 31 - 1));
 
         let timer: number | null = null;
         const arm = () => {
@@ -101,10 +116,30 @@ export default function HolidayPromo({ lang, standalone }: { lang: Lang; standal
         const events = ['pointerdown', 'keydown', 'scroll'] as const;
         events.forEach(e => window.addEventListener(e, arm, { passive: true }));
         arm();
+
+        // Folio lid: closing it hides the page, opening it shows it again
+        // (Safari resumes the page, it does not reload it, so the launch timer
+        // above doesn't run again). Bring the pop-up back on wake if the lid
+        // stayed shut for WAKE_MIN_MS or more.
+        let hiddenAt: number | null = null;
+        const onVisibility = () => {
+            if (document.visibilityState === 'hidden') {
+                hiddenAt = Date.now();
+                return;
+            }
+            const slept = hiddenAt !== null ? Date.now() - hiddenAt : 0;
+            hiddenAt = null;
+            if (slept >= WAKE_MIN_MS && Date.now() < PROMO_ENDS_AT) setOpen(true);
+            arm();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+
         return () => {
             window.clearTimeout(first);
+            window.clearTimeout(end);
             if (timer !== null) window.clearTimeout(timer);
             events.forEach(e => window.removeEventListener(e, arm));
+            document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [standalone]);
 
@@ -123,8 +158,16 @@ export default function HolidayPromo({ lang, standalone }: { lang: Lang; standal
         };
     }, [open]);
 
-    if (!open) return null;
     const t = PROMO_TEXT[lang];
+    if (!active) return null;
+    if (!open) {
+        return (
+            <button className="mp-promo-reopen" onClick={() => setOpen(true)}>
+                <span className="mp-promo-reopen-star" aria-hidden="true">✦</span>
+                {t.reopen}
+            </button>
+        );
+    }
 
     return (
         <div className="mp-promo" role="dialog" aria-modal="true" aria-label={t.headline} onClick={() => setOpen(false)}>
