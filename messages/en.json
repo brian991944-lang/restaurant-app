@@ -1367,6 +1367,8 @@
     "neverCounted": "No previous count",
     "lastQty": "Last count: {qty} {unit}",
     "stockNow": "Stock right now (after Toast sales)",
+    "frozenQty": "Frozen {qty}",
+    "fridgeQty": "Fridge {qty}",
     "placeholder": "Count",
     "storedIn": "Where {name} is stored",
     "doNotCount": "Do not count",

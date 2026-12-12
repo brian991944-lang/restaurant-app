@@ -31,6 +31,10 @@ export type AuditSheetItem = {
     lastQty: number | null;
     /** Live stock right now: Inventory.frozenQty + thawingQty (what Sales today shows). Can be negative. */
     stock: number;
+    /** Item kept frozen and thawed in the fridge (Ingredient.trackFreezerStatus): the row shows both parts. */
+    trackFreezer: boolean;
+    frozen: number;
+    fridge: number;
 };
 
 export type AuditSheetEquipment = {
@@ -58,7 +62,7 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                     where: { isActive: true },
                     orderBy: { name: 'asc' },
                     select: {
-                        id: true, name: true, nameEs: true, metric: true,
+                        id: true, name: true, nameEs: true, metric: true, trackFreezerStatus: true,
                         parent: { select: { name: true, nameEs: true } },
                         category: { select: { name: true, nameEs: true } },
                         inventory: { select: { frozenQty: true, thawingQty: true } },
@@ -96,6 +100,9 @@ export async function getAuditSheet(): Promise<{ success: true; sheet: AuditShee
                         categoryName: i.category?.name ?? null, categoryNameEs: i.category?.nameEs ?? null,
                         lastQty: lastQty.get(i.id) ?? null,
                         stock: (i.inventory?.frozenQty ?? 0) + (i.inventory?.thawingQty ?? 0),
+                        trackFreezer: i.trackFreezerStatus,
+                        frozen: i.inventory?.frozenQty ?? 0,
+                        fridge: i.inventory?.thawingQty ?? 0,
                     })),
                 })),
                 lastCount: last

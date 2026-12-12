@@ -1367,6 +1367,8 @@
     "neverCounted": "Sin conteo anterior",
     "lastQty": "Último conteo: {qty} {unit}",
     "stockNow": "Stock ahora (después de las ventas de Toast)",
+    "frozenQty": "Congelado {qty}",
+    "fridgeQty": "Nevera {qty}",
     "placeholder": "Contar",
     "storedIn": "Dónde se guarda {name}",
     "doNotCount": "No contar",

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { getAuditSheet, saveAuditCount, getAuditUnassigned, setAuditEquipment, type AuditSheet } from '@/app/actions/audit';
 import { getPrepUsers } from '@/app/actions/users';
 import { unitLabel } from '@/lib/purchaseUnits';
+import { Snowflake, Refrigerator } from 'lucide-react';
 
 // Inventario "Lista" and "Mapa" tabs (everyone), one component so typed counts
 // survive switching between them. Lista: one list in walking order, each fridge
@@ -165,6 +166,9 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                 .cnt-input { width: 120px; height: 48px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--bg-primary);
                     color: var(--text-primary); font-size: 1.15rem; font-weight: 600; text-align: center; }
                 .cnt-input.bad { border-color: var(--danger); }
+                .cnt-where { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+                .cnt-where.frz { background: rgba(59, 130, 246, 0.14); color: var(--accent-primary); }
+                .cnt-where.fri { background: rgba(16, 185, 129, 0.14); color: var(--success); }
                 .cnt-task { position: sticky; top: 0.5rem; z-index: 5; padding: 1rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
                     border: 2px solid var(--accent-primary); overflow: visible; }
                 .cnt-zone { display: flex; justify-content: center; }
@@ -292,9 +296,18 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                                     {counting
                                         ? <label htmlFor={`cnt-${item.id}`} style={{ fontWeight: 600, display: 'block' }}>{itemName(item)}</label>
                                         : <span style={{ fontWeight: 600, display: 'block' }}>{itemName(item)}</span>}
-                                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                                        {!g.eq ? `${eqName(eq)} · ` : ''}{parent ? `${parent} · ` : ''}
-                                        {item.lastQty === null ? t('neverCounted') : t('lastQty', { qty: fmt(item.lastQty), unit: unitLabel(item.metric, locale) })}
+                                    <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem 0.5rem', marginTop: '0.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                                        {/* Lista: where it lives, as a coloured pill (blue = freezer, green = fridge). Mapa already groups by fridge. */}
+                                        {!g.eq && (
+                                            <span className={`cnt-where ${eq.isFreezer ? 'frz' : 'fri'}`}>
+                                                {eq.isFreezer ? <Snowflake size={14} aria-hidden /> : <Refrigerator size={14} aria-hidden />}
+                                                {eqName(eq)}
+                                            </span>
+                                        )}
+                                        <span>
+                                            {parent ? `${parent} · ` : ''}
+                                            {item.lastQty === null ? t('neverCounted') : t('lastQty', { qty: fmt(item.lastQty), unit: unitLabel(item.metric, locale) })}
+                                        </span>
                                     </span>
                                 </div>
                                 {isAdmin && (
@@ -316,8 +329,17 @@ export default function ConteoSheet({ locale, isAdmin, view }: Props) {
                                 ) : (
                                     // Live stock (count minus Toast sales since), same number as Ventas hoy.
                                     // Below zero shows in red: more was sold than was counted, so it needs a recount.
-                                    <span title={t('stockNow')} style={{ minWidth: '110px', textAlign: 'right', fontSize: '1.05rem', fontWeight: 600, color: item.stock < 0 ? 'var(--danger)' : undefined }}>
-                                        {`${fmt(item.stock)} ${unitLabel(item.metric, locale)}`}
+                                    <span style={{ minWidth: '110px', textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem' }}>
+                                        <span title={t('stockNow')} style={{ fontSize: '1.05rem', fontWeight: 600, color: item.stock < 0 ? 'var(--danger)' : undefined }}>
+                                            {`${fmt(item.stock)} ${unitLabel(item.metric, locale)}`}
+                                        </span>
+                                        {/* Frozen items: how much is still frozen and how much is already thawed in the fridge. */}
+                                        {item.trackFreezer && (
+                                            <span style={{ display: 'flex', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                                                <span className="cnt-where frz"><Snowflake size={12} aria-hidden />{t('frozenQty', { qty: fmt(item.frozen) })}</span>
+                                                <span className="cnt-where fri"><Refrigerator size={12} aria-hidden />{t('fridgeQty', { qty: fmt(item.fridge) })}</span>
+                                            </span>
+                                        )}
                                     </span>
                                 )}
                             </div>
