@@ -152,3 +152,29 @@ export async function fetchToastEmployees(): Promise<{ guid: string; firstName: 
             lastName: String(e.lastName || '')
         }));
 }
+
+/**
+ * Current Toast employees with their job titles, for the staff code screen.
+ * Toast's employee API never returns the POS passcode, so it is not here.
+ */
+export async function fetchToastStaff(): Promise<{ guid: string; name: string; jobTitles: string[] }[]> {
+    const [list, jobs] = await Promise.all([
+        toastGet<any[]>('/labor/v1/employees'),
+        toastGet<any[]>('/labor/v1/jobs').catch(() => [] as any[])
+    ]);
+    const titleByGuid = new Map<string, string>();
+    for (const j of Array.isArray(jobs) ? jobs : []) {
+        if (typeof j?.guid === 'string') titleByGuid.set(j.guid, String(j.title || ''));
+    }
+    return (Array.isArray(list) ? list : [])
+        .filter(e => typeof e?.guid === 'string' && !e.deleted && !e.deletedDate)
+        .map(e => ({
+            guid: e.guid as string,
+            name: `${String(e.chosenName || e.firstName || '').trim()} ${String(e.lastName || '').trim()}`.trim(),
+            jobTitles: (Array.isArray(e.jobReferences) ? e.jobReferences : [])
+                .map((r: any) => titleByGuid.get(r?.guid) || '')
+                .filter(Boolean)
+        }))
+        .filter(e => e.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+}

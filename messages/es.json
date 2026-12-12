@@ -69,7 +69,8 @@
     "almacen": "Almacén",
     "brand_tagline": "Inventario y Prep",
     "open_menu": "Abrir menú",
-    "phone_view": "Vista teléfono"
+    "phone_view": "Vista teléfono",
+    "staff_codes": "Códigos del personal"
   },
   "Dashboard": {
     "welcome": "Bienvenido de nuevo",
@@ -2311,5 +2312,40 @@
     "err_EMPTY": "No escribiste ninguna cantidad.",
     "err_BAD_QTY": "Las cantidades deben ser números enteros mayores que 0.",
     "err_FAILED": "No se pudo guardar la entrada. Intenta de nuevo."
+  },
+  "Staff": {
+    "enter_code": "Escribe tu código de Toast",
+    "hello": "Hola, {name}",
+    "sign_in": "Entrar",
+    "checking": "Revisando…",
+    "wrong_code": "Ese código no está registrado. Pídele a un manager que te lo registre.",
+    "too_many": "Demasiados intentos. Espera unos minutos.",
+    "network_error": "No hay conexión. Intenta de nuevo.",
+    "admin_link": "Entrar como admin",
+    "switch_user": "Cambiar de usuario",
+    "switch_short": "Salir",
+    "codes_title": "Códigos del personal",
+    "codes_help": "Toast no comparte los códigos de sus empleados. Elige a la persona y pásale la tablet: escribe el mismo código que usa en Toast, dos veces. Solo se guarda cifrado.",
+    "codes_count": "{done} de {total} tienen código",
+    "toast_error": "No se pudo leer la lista de empleados de Toast. Se muestran solo los que ya tienen código.",
+    "gone": "Ya no está activo en Toast",
+    "has_code": "Con código",
+    "no_code": "Sin código",
+    "set_code": "Poner código",
+    "change_code": "Cambiar código",
+    "remove_code": "Quitar",
+    "remove_confirm": "¿Quitar el código de {name}? Ya no podrá entrar a la app.",
+    "type_toast_code": "Escribe tu código de Toast",
+    "type_again": "Escríbelo otra vez",
+    "codes_dont_match": "Los códigos no coinciden. Empieza de nuevo.",
+    "code_taken": "Ese código ya lo usa otra persona.",
+    "bad_code": "El código debe tener de 4 a 8 números.",
+    "role_label": "Acceso",
+    "role_kitchen": "Cocina",
+    "role_salon": "Salón",
+    "role_manager": "Manager",
+    "cancel": "Cancelar",
+    "next": "Siguiente",
+    "save": "Guardar"
   }
 }

@@ -24,6 +24,11 @@ export default function AppLayout({
   const pathname = usePathname();
   useEffect(() => { applyViewMode(); }, [pathname]);
 
+  // The staff code screen stands alone: no sidebar, no background syncs.
+  if (/^\/(en|es)\/entrar(\/|$)/.test(pathname)) {
+    return <AdminProvider>{children}</AdminProvider>;
+  }
+
   return (
     <AdminProvider>
       <AutoSync />

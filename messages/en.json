@@ -69,7 +69,8 @@
     "almacen": "Storage",
     "brand_tagline": "Inventory & Prep",
     "open_menu": "Open menu",
-    "phone_view": "Phone view"
+    "phone_view": "Phone view",
+    "staff_codes": "Staff codes"
   },
   "Dashboard": {
     "welcome": "Welcome back",
@@ -2311,5 +2312,40 @@
     "err_EMPTY": "You did not enter any quantity.",
     "err_BAD_QTY": "Quantities must be whole numbers greater than 0.",
     "err_FAILED": "Couldn't save the delivery. Try again."
+  },
+  "Staff": {
+    "enter_code": "Enter your Toast code",
+    "hello": "Hi, {name}",
+    "sign_in": "Sign in",
+    "checking": "Checking…",
+    "wrong_code": "That code isn't registered. Ask a manager to register it.",
+    "too_many": "Too many tries. Wait a few minutes.",
+    "network_error": "No connection. Try again.",
+    "admin_link": "Sign in as admin",
+    "switch_user": "Switch user",
+    "switch_short": "Exit",
+    "codes_title": "Staff codes",
+    "codes_help": "Toast doesn't share its employees' codes. Pick the person and hand them the tablet: they type the same code they use on Toast, twice. It's stored encrypted only.",
+    "codes_count": "{done} of {total} have a code",
+    "toast_error": "Couldn't read the Toast employee list. Showing only people who already have a code.",
+    "gone": "No longer active in Toast",
+    "has_code": "Has code",
+    "no_code": "No code",
+    "set_code": "Set code",
+    "change_code": "Change code",
+    "remove_code": "Remove",
+    "remove_confirm": "Remove {name}'s code? They won't be able to open the app.",
+    "type_toast_code": "Type your Toast code",
+    "type_again": "Type it again",
+    "codes_dont_match": "The codes don't match. Start over.",
+    "code_taken": "Someone else already uses that code.",
+    "bad_code": "The code must be 4 to 8 digits.",
+    "role_label": "Access",
+    "role_kitchen": "Kitchen",
+    "role_salon": "Front of house",
+    "role_manager": "Manager",
+    "cancel": "Cancel",
+    "next": "Next",
+    "save": "Save"
   }
 }
