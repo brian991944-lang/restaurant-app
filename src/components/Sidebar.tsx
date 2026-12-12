@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
-import { LayoutDashboard, Package, ShoppingCart, Tags, ChefHat, Calendar, TrendingUp, Moon, Sun, Globe, Network, Database, Menu, ChevronLeft, ChevronDown, ChevronRight, BookOpen, Coffee, Landmark, Briefcase, Clock, FileBarChart, Receipt, Files, Banknote, ChartNoAxesCombined, Gauge, CreditCard, Users, Star, Warehouse, Smartphone, Printer } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Tags, ChefHat, Calendar, TrendingUp, Moon, Sun, Globe, Network, Database, Menu, ChevronLeft, ChevronDown, ChevronRight, BookOpen, Coffee, Landmark, Briefcase, Clock, FileBarChart, Receipt, Files, Banknote, ChartNoAxesCombined, Gauge, CreditCard, Users, Star, Warehouse, Smartphone, Printer, KeyRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAdmin } from '@/components/AdminContext';
 import AdminUnlockModal from '@/components/AdminUnlockModal';
@@ -12,6 +12,7 @@ import { useWorkstation } from '@/components/WorkstationContext';
 import { readReportsTab } from '@/lib/reportsTab';
 import { isFullViewActive, onViewModeChange, setFullViewPreferred } from '@/lib/viewMode';
 import { ANALYTICS_VIEWS, analyticsHref, type AnalyticsView } from '@/lib/analyticsView';
+import StaffBar from '@/components/staff/StaffBar';
 
 /**
  * One icon per Analytics dashboard. Keyed by the view so adding a dashboard
@@ -173,6 +174,7 @@ export default function Sidebar({ locale, isOpen, onClose }: { locale: string, i
         { key: 'admin_app', name: t('admin_app'), href: `/${locale}/admin`, icon: Smartphone, station: 'Management' },
         { key: 'finanzas', name: t('finanzas'), href: `/${locale}/finanzas`, icon: Landmark, station: 'Management' },
         { key: 'payroll', name: t('payroll'), href: `/${locale}/payroll`, icon: Clock, station: 'Management' },
+        { key: 'staff_codes', name: t('staff_codes'), href: `/${locale}/personal`, icon: KeyRound, station: 'Management' },
         {
             key: 'reports',
             name: t('reports'),
@@ -507,6 +509,8 @@ export default function Sidebar({ locale, isOpen, onClose }: { locale: string, i
                         </button>
                     )}
                 </div>
+
+                <StaffBar collapsed={isCollapsed} />
 
                 {/* Admin View Button */}
                 {!isCollapsed && (

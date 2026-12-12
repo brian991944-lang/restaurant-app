@@ -2038,3 +2038,32 @@ model SalonAuditLine {
 
   @@index([auditId])
 }
+
+// One row per Toast employee who has a tablet code. Toast never returns an
+// employee's POS passcode over the API (GET /labor/v1/employees leaves it out),
+// so the code is typed here once, by the worker, while a manager is signed in.
+// Only an HMAC of the code is kept (key STAFF_PIN_SECRET, server only), so the
+// table alone does not reveal anyone's code; the HMAC also makes "which worker
+// owns this code" a single indexed lookup and stops two workers sharing one.
+model StaffPin {
+  toastEmployeeGuid String   @id
+  name              String
+  pinHash           String   @unique
+  // 'kitchen' | 'salon' | 'manager'. Suggested from the worker's Toast job,
+  // changeable by a manager. Only 'manager' opens Management / Admin.
+  role              String   @default("kitchen")
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// Failed code attempts, so the code screen cannot be guessed through: after
+// too many misses from one address in a short window it stops answering for a
+// while. Old rows are pruned on each attempt.
+model StaffLoginFail {
+  id  String   @id @default(cuid())
+  ip  String
+  at  DateTime @default(now())
+
+  @@index([ip, at])
+}

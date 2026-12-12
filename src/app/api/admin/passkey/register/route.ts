@@ -33,7 +33,7 @@ export const dynamic = 'force-dynamic';
 const ADMIN_USER_ID = new TextEncoder().encode('fusionista-admin');
 
 export async function GET(req: NextRequest) {
-    if (!isAdminRequest(req)) {
+    if (!(await isAdminRequest(req))) {
         return NextResponse.json({ error: 'admin_required' }, { status: 401 });
     }
 
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    if (!isAdminRequest(req)) {
+    if (!(await isAdminRequest(req))) {
         return NextResponse.json({ error: 'admin_required' }, { status: 401 });
     }
 

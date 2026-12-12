@@ -7,6 +7,7 @@
  *          (client AdminContext + server adminGuard) just works.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { setAdminStaffCookie } from '@/lib/staffPin';
 import {
     generateAuthenticationOptions,
     verifyAuthenticationResponse,
@@ -98,6 +99,7 @@ export async function POST(req: NextRequest) {
         // Mirror of what AdminContext writes on the client (same name, same
         // 12 h max-age) so server-side guards see admin immediately.
         res.cookies.set('fusionista_admin', 'true', { path: '/', maxAge: 43200, sameSite: 'lax' });
+        await setAdminStaffCookie(res);
         return res;
     } catch (e) {
         console.error('[passkey/login] verification failed:', e);

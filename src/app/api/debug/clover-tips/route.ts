@@ -224,7 +224,7 @@ function detectServiceCharge(order: any): { hits: string[]; amountCents: number 
 export async function GET(req: NextRequest) {
     // Same cookie gate as every other admin-only surface. Checked before the
     // window is computed and long before Clover is contacted.
-    if (!isAdminRequest(req)) {
+    if (!(await isAdminRequest(req))) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

@@ -11,6 +11,7 @@
  * (Next.js evaluates routes at build time — see decisions).
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { setAdminStaffCookie } from '@/lib/staffPin';
 import { timingSafeEqual } from 'crypto';
 
 export const runtime = 'nodejs';
@@ -39,6 +40,7 @@ export async function POST(req: NextRequest) {
 
     const res = NextResponse.json({ ok: true });
     res.cookies.set('fusionista_admin', 'true', { path: '/', maxAge: 43200, sameSite: 'lax' });
+    await setAdminStaffCookie(res);
     return res;
 }
 
