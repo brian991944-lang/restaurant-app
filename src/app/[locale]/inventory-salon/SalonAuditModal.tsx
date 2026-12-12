@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ClipboardCheck, History, Share2 } from 'lucide-react';
-import { getSalonAudits, saveSalonAudit } from '@/app/actions/salonAudit';
+import { getSalonAudits, saveSalonAudit, saveSalonCount } from '@/app/actions/salonAudit';
 import type { SalonAuditView } from '@/lib/salon/auditTypes';
 import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
 import SalonTabs from './SalonTabs';
@@ -136,9 +136,15 @@ function AuditLines({ audit, onlyDifferences }: { audit: SalonAuditView; onlyDif
     );
 }
 
-export default function SalonAuditModal({ items, initialTab = 'drinks', onClose, onSaved }: {
+/**
+ * mode 'audit' is management's audit, with the history. mode 'count' is the
+ * salón staff's count button: same sheet and same save, titled as a count and
+ * without the history.
+ */
+export default function SalonAuditModal({ items, initialTab = 'drinks', mode = 'audit', onClose, onSaved }: {
     items: SalonAuditItem[];
     initialTab?: SalonTab;
+    mode?: 'audit' | 'count';
     onClose: () => void;
     onSaved: () => Promise<void> | void;
 }) {
@@ -180,7 +186,8 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
         setSaving(true);
         setError(null);
         try {
-            const result = await saveSalonAudit(counted.map(e => ({
+            const save = mode === 'count' ? saveSalonCount : saveSalonAudit;
+            const result = await save(counted.map(e => ({
                 ingredientId: e.item.ingredientId, qtyFront: e.counted, qtyBodega: 0
             })));
             if (!result.success) {
@@ -250,13 +257,13 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
             >
                 <h3 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                     <ClipboardCheck size={24} />
-                    {t('title')}
+                    {mode === 'count' ? t('countTitle') : t('title')}
                 </h3>
 
                 {saved ? (
                     <>
                         <p style={{ margin: 0, color: 'var(--success)', fontSize: '1.1rem', fontWeight: 600 }}>
-                            {t('savedTitle', { count: saved.lines.length })}
+                            {mode === 'count' ? t('countSavedTitle', { count: saved.lines.length }) : t('savedTitle', { count: saved.lines.length })}
                         </p>
                         <AuditLines audit={saved} />
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -266,7 +273,7 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
                     </>
                 ) : (
                     <>
-                        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1.05rem' }}>{t('hint')}</p>
+                        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1.05rem' }}>{mode === 'count' ? t('countHint') : t('hint')}</p>
 
                         <SalonTabs value={tab} onChange={setTab} counts={tabCounts} />
 
@@ -328,14 +335,14 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
                                     className="btn-primary"
                                     style={{ ...buttonBase, opacity: counted.length === 0 || hasInvalid || saving ? 0.5 : 1, cursor: counted.length === 0 || hasInvalid || saving ? 'not-allowed' : 'pointer' }}
                                 >
-                                    {saving ? t('saving') : t('save')}
+                                    {saving ? t('saving') : mode === 'count' ? t('countSave') : t('save')}
                                 </button>
                             </div>
                         </div>
                     </>
                 )}
 
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {mode === 'audit' && <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     <button onClick={toggleHistory} disabled={historyLoading} className="btn-secondary" style={{ ...secondary, alignSelf: 'flex-start' }}>
                         <History size={20} />
                         {historyLoading ? t('historyLoading') : history ? t('historyHide') : t('historyShow')}
@@ -361,7 +368,7 @@ export default function SalonAuditModal({ items, initialTab = 'drinks', onClose,
                             </div>
                         );
                     })}
-                </div>
+                </div>}
             </div>
         </div>
     );

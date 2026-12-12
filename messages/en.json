@@ -2130,7 +2130,7 @@
     "add_weekly_rule": "+ Add New Weekly Rule"
   },
   "SalonLive": {
-    "liveNote": "Live from Toast: the last count minus what has sold (paid and open) since.",
+    "liveNote": "Live with Toast: the last count minus what sold (paid and open) since then. Every night at close the day's sales are taken off the stock.",
     "salesAsOf": "Toast sales as of {time}",
     "salesNotYet": "Today's Toast sales haven't been read yet.",
     "colSold": "Sold",
@@ -2143,7 +2143,10 @@
     "tabDrinks": "Drinks",
     "tabKitchen": "Kitchen items",
     "tabEmpty": "No products in this tab.",
-    "colQty": "Quantity"
+    "colQty": "Quantity",
+    "deductedOn": "Last sales deduction: {date}",
+    "deductedNever": "The nightly deduction has not run yet.",
+    "soldSince": "sold since {date}: {count}"
   },
   "SalonItems": {
     "button": "Add product",
@@ -2205,7 +2208,12 @@
     "shareLine": "{name}: expected {expected}, counted {counted} ({diff})",
     "shareTotal": "Total: {missing} missing · {extra} extra",
     "summaryMissing": "{count} missing",
-    "summaryExtra": "{count} extra"
+    "summaryExtra": "{count} extra",
+    "countButton": "Count stock",
+    "countTitle": "Dining room count",
+    "countHint": "Count everything there is of each item (dining room and storage together) and enter the total. Leave blank what you are not counting. When saved, the count becomes the stock.",
+    "countSave": "Save count",
+    "countSavedTitle": "Count saved: {count, plural, one {# item counted} other {# items counted}}."
   },
   "Reviews": {
     "day_title": "Today's reviews ({count})",

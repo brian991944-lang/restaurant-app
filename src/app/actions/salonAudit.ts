@@ -1,15 +1,17 @@
 'use server';
 
 /**
- * Salón inventory audit (admin only). Management counts the shelf; the app
- * keeps what it expected next to what was counted, and the counted numbers
- * become the new count the live stock runs from.
+ * Salón inventory audit and count. Someone counts the shelf; the app keeps
+ * what it expected next to what was counted, and the counted numbers become
+ * the new count the live stock runs from. Management saves it as an audit
+ * (with the history); salón staff save the same thing from the count button.
  */
 
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { isAdminSession } from '@/lib/adminGuard';
 import { computeSalonLive, countBaseQtyNow } from '@/lib/salon/liveStock';
+import { logSalonCount } from '@/lib/salon/dailyDeduct';
 import { snapshotToastDailySalesCore } from '@/lib/pos/toastDailySales';
 import { lastToastBusinessDates } from '@/lib/pos/toastBusinessDate';
 import type { SalonAuditErrorCode, SalonAuditLineView, SalonAuditView } from '@/lib/salon/auditTypes';
@@ -27,6 +29,23 @@ export async function saveSalonAudit(
     lines: { ingredientId: string; qtyFront: number; qtyBodega: number }[]
 ): Promise<{ success: true; audit: SalonAuditView } | { success: false; code: SalonAuditErrorCode }> {
     if (!(await isAdminSession())) return { success: false, code: 'NOT_ADMIN' };
+    return saveCount(lines);
+}
+
+/**
+ * The salón count button (open to staff, no admin needed): the same save as
+ * an audit, so management sees it in the audit history with what was missing
+ * or extra.
+ */
+export async function saveSalonCount(
+    lines: { ingredientId: string; qtyFront: number; qtyBodega: number }[]
+): Promise<{ success: true; audit: SalonAuditView } | { success: false; code: SalonAuditErrorCode }> {
+    return saveCount(lines);
+}
+
+async function saveCount(
+    lines: { ingredientId: string; qtyFront: number; qtyBodega: number }[]
+): Promise<{ success: true; audit: SalonAuditView } | { success: false; code: SalonAuditErrorCode }> {
     if (!Array.isArray(lines) || lines.length === 0) return { success: false, code: 'EMPTY' };
     if (lines.some(l => !l?.ingredientId || !isQty(l.qtyFront) || !isQty(l.qtyBodega))) return { success: false, code: 'BAD_QTY' };
 
@@ -72,6 +91,12 @@ export async function saveSalonAudit(
                 await tx.salonStock.update({
                     where: { ingredientId: s.ingredientId },
                     data: { qtyFront: c.qtyFront, qtyBodega: c.qtyBodega, countedAt: now, countBaseQty: bases.get(s.ingredientId) ?? 0 }
+                });
+                const before = live.get(s.ingredientId);
+                await logSalonCount(tx, {
+                    ingredientId: s.ingredientId, at: now,
+                    frontBefore: before?.front ?? s.qtyFront, bodegaBefore: before?.bodega ?? s.qtyBodega,
+                    front: c.qtyFront, bodega: c.qtyBodega
                 });
             }
             return audit.id;

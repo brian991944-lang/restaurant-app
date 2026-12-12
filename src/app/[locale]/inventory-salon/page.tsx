@@ -79,6 +79,7 @@ function shownStock(row: SalonRow) {
 function useSalonLive() {
     const [rows, setRows] = useState<SalonRow[]>([]);
     const [salesUpdatedAt, setSalesUpdatedAt] = useState<string | null>(null);
+    const [deductedAt, setDeductedAt] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +92,7 @@ function useSalonLive() {
             const result = await getSalonLiveStock();
             setRows(result.rows);
             setSalesUpdatedAt(result.salesUpdatedAt);
+            setDeductedAt(result.deductedAt);
         } catch (e) {
             if (!quiet) setError(e instanceof Error ? e.message : String(e));
         } finally {
@@ -117,11 +119,14 @@ function useSalonLive() {
         };
     }, [load]);
 
-    return { rows, salesUpdatedAt, isLoading, error, load };
+    return { rows, salesUpdatedAt, deductedAt, isLoading, error, load };
 }
 
-/** "Live from Toast" line above the tables, with when today's sales were last read. */
-function LiveNote({ salesUpdatedAt }: { salesUpdatedAt: string | null }) {
+/**
+ * "Live from Toast" line above the tables: when today's sales were last read
+ * and when the nightly deduction last took them off the stored stock.
+ */
+function LiveNote({ salesUpdatedAt, deductedAt }: { salesUpdatedAt: string | null; deductedAt: string | null }) {
     const t = useTranslations('SalonLive');
     const locale = useLocale();
     return (
@@ -130,17 +135,26 @@ function LiveNote({ salesUpdatedAt }: { salesUpdatedAt: string | null }) {
             <span style={{ whiteSpace: 'nowrap' }}>
                 {salesUpdatedAt ? t('salesAsOf', { time: formatTime(salesUpdatedAt, locale) }) : t('salesNotYet')}
             </span>
+            <br />
+            {deductedAt ? t('deductedOn', { date: formatCountDate(deductedAt, locale) }) : t('deductedNever')}
         </p>
     );
 }
 
-/** Count date under an item's name. */
-function CountLine({ countedAt }: { countedAt: string | null }) {
+/**
+ * Under an item's name: when it was last physically counted, and for a drink
+ * Toast sells, what has sold since the stock was last brought up to date (the
+ * last count or the last nightly deduction, whichever is later).
+ */
+function CountLine({ lastCountAt, live }: { lastCountAt: string | null; live: { tracked: boolean; sold: number; countedAt: string | null } }) {
     const t = useTranslations('SalonLive');
     const locale = useLocale();
     return (
         <div style={{ fontSize: '0.8rem', fontWeight: 400, color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-            {countedAt ? t('countedOn', { date: formatCountDate(countedAt, locale) }) : t('noCount')}
+            {lastCountAt ? t('countedOn', { date: formatCountDate(lastCountAt, locale) }) : t('noCount')}
+            {live.tracked && live.countedAt && (
+                <> · {t('soldSince', { date: formatCountDate(live.countedAt, locale), count: live.sold })}</>
+            )}
         </div>
     );
 }
@@ -435,7 +449,7 @@ function AdminSalonView() {
     const [importResult, setImportResult] = useState<ImportResult | null>(null);
     const [importError, setImportError] = useState<string | null>(null);
 
-    const { rows: salonRows, salesUpdatedAt, isLoading: isLoadingSalon, error: salonError, load: loadSalon } = useSalonLive();
+    const { rows: salonRows, salesUpdatedAt, deductedAt, isLoading: isLoadingSalon, error: salonError, load: loadSalon } = useSalonLive();
 
     const loadClover = useCallback(async () => {
         setIsLoadingClover(true);
@@ -885,7 +899,7 @@ function AdminSalonView() {
             {/* SECTION B — Inventario del salón */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 <h2 style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>Productos del Salón</h2>
-                <LiveNote salesUpdatedAt={salesUpdatedAt} />
+                <LiveNote salesUpdatedAt={salesUpdatedAt} deductedAt={deductedAt} />
 
                 {salonError && (
                     <p style={{ color: 'var(--danger)', fontSize: '1.05rem' }}>Error al cargar el inventario: {salonError}</p>
@@ -1075,7 +1089,7 @@ function AdminSalonView() {
                                                                     <Badge label="Inactivo" tone="danger" />
                                                                 </span>
                                                             )}
-                                                            {shown && <CountLine countedAt={shown.countedAt} />}
+                                                            {shown && <CountLine lastCountAt={row.lastCountAt} live={shown} />}
                                                         </td>
                                                         <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, fontSize: '1.2rem', color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
                                                         <td style={{ ...cellStyle, textAlign: 'center', color: 'var(--text-secondary)' }}>{shown?.tracked ? shown.sold : '—'}</td>
@@ -1280,13 +1294,15 @@ function AdminSalonView() {
 }
 
 /**
- * Read-only salón stock for non-admins: what is on hand, nothing more. No
- * prices, stock-control state, or any action.
+ * Salón stock for non-admins: what is on hand and the count button, nothing
+ * more. No prices, stock-control state, or other actions.
  */
 function WorkerSalonTable() {
-    const { rows, salesUpdatedAt, isLoading, error } = useSalonLive();
+    const { rows, salesUpdatedAt, deductedAt, isLoading, error, load } = useSalonLive();
     const t = useTranslations('SalonLive');
+    const tAudit = useTranslations('SalonAudit');
     const [tab, setTab] = useState<SalonTab>('drinks');
+    const [isCountOpen, setIsCountOpen] = useState(false);
     const { grouped, groupNames } = groupRows(rows, tab);
 
     const cellStyle = { padding: '1rem 1.25rem', fontSize: '1.05rem' };
@@ -1294,12 +1310,48 @@ function WorkerSalonTable() {
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1200px', margin: '0 auto', padding: '2rem' }}>
-            <div>
-                <h1 style={{ fontSize: '2.5rem', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Inventario Salón</h1>
-                <p style={{ color: 'var(--text-secondary)' }}>Productos del salón y su stock actual.</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
+                <div>
+                    <h1 style={{ fontSize: '2.5rem', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Inventario Salón</h1>
+                    <p style={{ color: 'var(--text-secondary)' }}>Productos del salón y su stock actual.</p>
+                </div>
+                {!isLoading && !error && rows.length > 0 && (
+                    <button
+                        onClick={() => setIsCountOpen(true)}
+                        className="btn-primary"
+                        style={{
+                            display: 'flex', alignItems: 'center', gap: '0.75rem',
+                            borderRadius: '8px', padding: '0.9rem 1.4rem', minHeight: '56px',
+                            fontSize: '1.1rem', fontWeight: 600
+                        }}
+                    >
+                        <ClipboardCheck size={20} />
+                        <span>{tAudit('countButton')}</span>
+                    </button>
+                )}
             </div>
 
-            <LiveNote salesUpdatedAt={salesUpdatedAt} />
+            <LiveNote salesUpdatedAt={salesUpdatedAt} deductedAt={deductedAt} />
+
+            {isCountOpen && (
+                <SalonAuditModal
+                    mode="count"
+                    items={rows.flatMap(row => {
+                        const shown = shownStock(row);
+                        return shown
+                            ? [{
+                                ingredientId: row.id,
+                                name: row.name,
+                                group: row.salonStock?.salonGroup || NO_GROUP,
+                                expected: shown.total
+                            }]
+                            : [];
+                    })}
+                    initialTab={tab}
+                    onClose={() => setIsCountOpen(false)}
+                    onSaved={() => load(true)}
+                />
+            )}
 
             {error && (
                 <p style={{ color: 'var(--danger)', fontSize: '1.05rem' }}>Error al cargar el inventario: {error}</p>
@@ -1350,7 +1402,7 @@ function WorkerSalonTable() {
                                                     {index === 0 && <td rowSpan={groupRows.length} style={groupCellStyle}>{groupName}</td>}
                                                     <td style={{ ...cellStyle, fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         {row.name}
-                                                        {shown && <CountLine countedAt={shown.countedAt} />}
+                                                        {shown && <CountLine lastCountAt={row.lastCountAt} live={shown} />}
                                                     </td>
                                                     <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, fontSize: '1.2rem', color: shown ? stockColor(shown.total) : undefined }}>{num(shown?.total)}</td>
                                                 </tr>

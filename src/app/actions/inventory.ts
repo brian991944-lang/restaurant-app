@@ -12,6 +12,7 @@ import { isAdminSession } from '@/lib/adminGuard';
 import {
     computeSalonLive, countBaseQtyFor, refreshToastSalesIfStale, toastTodayUpdatedAt, type SalonLive
 } from '@/lib/salon/liveStock';
+import { lastSalonCounts, lastSalonDeductionAt, logSalonCount } from '@/lib/salon/dailyDeduct';
 
 async function translateToSpanish(text: string): Promise<string> {
     if (!text) return text;
@@ -91,12 +92,24 @@ export async function getSalonStock() {
  * not be read (the page then shows the counted numbers as they are).
  */
 export async function getSalonLiveStock(): Promise<{
-    rows: (Awaited<ReturnType<typeof getSalonStock>>[number] & { live: SalonLive | null })[];
+    rows: (Awaited<ReturnType<typeof getSalonStock>>[number] & { live: SalonLive | null; lastCountAt: string | null })[];
     salesUpdatedAt: string | null;
+    /** When Toast sales were last taken off the stored stock (nightly), or null if never. */
+    deductedAt: string | null;
 }> {
     const rows = await getSalonStock();
     let live = new Map<string, SalonLive>();
     let salesUpdatedAt: Date | null = null;
+    let lastCounts = new Map<string, Date | null>();
+    let deductedAt: Date | null = null;
+    try {
+        [lastCounts, deductedAt] = await Promise.all([
+            lastSalonCounts(rows.filter(r => r.salonStock).map(r => ({ ingredientId: r.id, countedAt: r.salonStock!.countedAt }))),
+            lastSalonDeductionAt()
+        ]);
+    } catch (e) {
+        console.error('Salón count dates failed:', e instanceof Error ? e.message : e);
+    }
     try {
         [live, salesUpdatedAt] = await Promise.all([
             computeSalonLive(rows.filter(r => r.salonStock).map(r => ({
@@ -113,8 +126,13 @@ export async function getSalonLiveStock(): Promise<{
         console.error('Salón live stock failed:', e instanceof Error ? e.message : e);
     }
     return {
-        rows: rows.map(r => ({ ...r, live: live.get(r.id) ?? null })),
-        salesUpdatedAt: salesUpdatedAt?.toISOString() ?? null
+        rows: rows.map(r => ({
+            ...r,
+            live: live.get(r.id) ?? null,
+            lastCountAt: (lastCounts.get(r.id) ?? r.salonStock?.countedAt ?? null)?.toISOString() ?? null
+        })),
+        salesUpdatedAt: salesUpdatedAt?.toISOString() ?? null,
+        deductedAt: deductedAt?.toISOString() ?? null
     };
 }
 
@@ -179,13 +197,15 @@ export async function updateSalonStock(
 
     // A new count: when it was taken, and what Toast had sold that day before it.
     let count: { countedAt: Date; countBaseQty: number } | null = null;
+    let before: { qtyFront: number; qtyBodega: number } | null = null;
     if (data.qtyFront !== undefined || data.qtyBodega !== undefined) {
         const countedAt = data.countedAt ? parseNyLocal(data.countedAt) : new Date();
         if (!countedAt || countedAt.getTime() > Date.now() + 60_000) {
             return { success: false, code: 'COUNT_TIME', error: 'La hora del conteo no es válida o está en el futuro.' };
         }
         try {
-            const existing = await prisma.salonStock.findUnique({ where: { ingredientId }, select: { cloverItemId: true } });
+            const existing = await prisma.salonStock.findUnique({ where: { ingredientId }, select: { cloverItemId: true, qtyFront: true, qtyBodega: true } });
+            before = existing ? { qtyFront: existing.qtyFront, qtyBodega: existing.qtyBodega } : null;
             count = { countedAt, countBaseQty: await countBaseQtyFor(ingredientId, existing?.cloverItemId ?? null, countedAt) };
         } catch (e) {
             console.error('Salón count base failed:', e instanceof Error ? e.message : e);
@@ -235,6 +255,17 @@ export async function updateSalonStock(
                     ...(count ?? {})
                 }
             });
+            if (count) {
+                // Keep the date of this count: countedAt itself moves every night.
+                const saved = await prisma.salonStock.findUnique({ where: { ingredientId }, select: { qtyFront: true, qtyBodega: true } });
+                if (saved) {
+                    await prisma.$transaction(tx => logSalonCount(tx, {
+                        ingredientId, at: count!.countedAt,
+                        frontBefore: before?.qtyFront ?? 0, bodegaBefore: before?.qtyBodega ?? 0,
+                        front: saved.qtyFront, bodega: saved.qtyBodega
+                    }));
+                }
+            }
         }
 
         revalidatePath('/[locale]/inventory-salon', 'page');
