@@ -30,6 +30,8 @@ export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
         'public/menu/leather-texture.jpg',
         'public/menu/paper-texture.jpg',       // the day page itself, tiled
         'public/menu/emblem.png',              // section crests and the scattered suns
+        'public/menu/promo/nochebuena-bg.jpg', // holiday promo pop-up (HolidayPromo.tsx)
+        'public/menu/promo/nochebuena-logo.png',
         'public/menu/icons/icon-*.png',        // manifest icons
         'public/menu/icons/apple-touch-icon.png',
         'public/menu-manifest.webmanifest',

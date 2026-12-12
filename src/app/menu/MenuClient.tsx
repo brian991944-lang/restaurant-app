@@ -8,6 +8,7 @@ import { groupMenu } from '@/lib/menuGroups';
 import { coverOf, hasMedia, photosOf, type MediaVariant } from './offline/media';
 import { useOfflineMenu } from './offline/useOfflineMenu';
 import StaffPanel, { formatClock } from './offline/StaffPanel';
+import HolidayPromo from './HolidayPromo';
 import type { MenuCategoryData, MenuItemData, SyncState } from './offline/types';
 
 const THEME_STORAGE_KEY = 'fusionista-menu-theme';
@@ -1050,6 +1051,8 @@ export default function MenuClient({
             </aside>
 
             {renderLightbox()}
+
+            <HolidayPromo lang={lang} standalone={standalone} />
 
             {standalone && staffOpen && (
                 <StaffPanel sync={sync} onSyncNow={syncNow} onClose={() => setStaffOpen(false)} />
