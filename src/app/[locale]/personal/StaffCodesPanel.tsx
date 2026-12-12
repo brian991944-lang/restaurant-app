@@ -82,7 +82,7 @@ function CodeModal({ row, onClose, onSaved }: { row: StaffCodeRow; onClose: () =
     const [busy, setBusy] = useState(false);
 
     const next = async () => {
-        if (pin.length < 4 || busy) return;
+        if (pin.length < 3 || busy) return;
         if (first === null) { setFirst(pin); setPin(''); setError(null); return; }
         if (pin !== first) { setFirst(null); setPin(''); setError(t('codes_dont_match')); return; }
         setBusy(true);
@@ -110,7 +110,7 @@ function CodeModal({ row, onClose, onSaved }: { row: StaffCodeRow; onClose: () =
                 </label>
                 <div style={{ display: 'flex', gap: 8, width: '100%' }}>
                     <button type="button" className="btn-secondary" onClick={onClose} style={{ flex: 1, padding: '0.8rem', borderRadius: 12 }}>{t('cancel')}</button>
-                    <button type="button" className="btn-primary" onClick={next} disabled={busy || pin.length < 4} style={{ flex: 1, padding: '0.8rem', borderRadius: 12 }}>
+                    <button type="button" className="btn-primary" onClick={next} disabled={busy || pin.length < 3} style={{ flex: 1, padding: '0.8rem', borderRadius: 12 }}>
                         {first === null ? t('next') : t('save')}
                     </button>
                 </div>

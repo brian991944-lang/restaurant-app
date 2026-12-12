@@ -17,7 +17,7 @@ export default function EntrarClient({ locale, next }: { locale: 'es' | 'en'; ne
     const [hello, setHello] = useState<string | null>(null);
 
     const submit = async () => {
-        if (pin.length < 4 || busy) return;
+        if (pin.length < 3 || busy) return;
         setBusy(true);
         setError(null);
         try {
@@ -55,7 +55,7 @@ export default function EntrarClient({ locale, next }: { locale: 'es' | 'en'; ne
             <form onSubmit={e => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, width: '100%' }}>
                 <PinPad value={pin} onChange={v => { setPin(v); setError(null); }} disabled={busy} />
                 <div style={{ minHeight: 22, color: 'var(--danger)', fontWeight: 500 }}>{error}</div>
-                <button type="submit" className="btn-primary" disabled={busy || pin.length < 4}
+                <button type="submit" className="btn-primary" disabled={busy || pin.length < 3}
                     style={{ width: '100%', maxWidth: 320, padding: '1rem', borderRadius: 16, fontSize: '1.1rem' }}>
                     {busy ? t('checking') : t('sign_in')}
                 </button>

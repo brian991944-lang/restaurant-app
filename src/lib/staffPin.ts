@@ -8,7 +8,10 @@ import { BUSINESS_DAY_CUTOVER_HOUR, getNextBusinessDate, nyWallToUtc } from '@/l
 import { signStaffSession, STAFF_COOKIE, verifyStaffSession, type StaffRole, type StaffSession } from '@/lib/staffSession';
 
 /** Codes are digits only, like Toast's POS passcodes. */
-export const PIN_PATTERN = /^\d{4,8}$/;
+/** Toast POS access codes are 3 to 8 digits. */
+export const PIN_MIN = 3;
+export const PIN_MAX = 8;
+export const PIN_PATTERN = /^\d{3,8}$/;
 
 export function hashPin(pin: string): string {
     const secret = process.env.STAFF_PIN_SECRET;

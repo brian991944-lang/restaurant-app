@@ -2339,7 +2339,7 @@
     "type_again": "Type it again",
     "codes_dont_match": "The codes don't match. Start over.",
     "code_taken": "Someone else already uses that code.",
-    "bad_code": "The code must be 4 to 8 digits.",
+    "bad_code": "The code must be 3 to 8 digits.",
     "role_label": "Access",
     "role_kitchen": "Kitchen",
     "role_salon": "Front of house",
