@@ -2128,7 +2128,7 @@
     "add_weekly_rule": "+ Agregar Regla Semanal"
   },
   "SalonLive": {
-    "liveNote": "En vivo con Toast: el último conteo menos lo vendido (pagado y abierto) desde entonces.",
+    "liveNote": "En vivo con Toast: el último conteo menos lo vendido (pagado y abierto) desde entonces. Cada noche al cierre las ventas del día se descuentan del stock.",
     "salesAsOf": "Ventas de Toast al {time}",
     "salesNotYet": "Las ventas de Toast de hoy todavía no se han leído.",
     "colSold": "Vendidos",
@@ -2141,7 +2141,10 @@
     "tabDrinks": "Bebidas",
     "tabKitchen": "Artículos de cocina",
     "tabEmpty": "No hay productos en esta pestaña.",
-    "colQty": "Cantidad"
+    "colQty": "Cantidad",
+    "deductedOn": "Último descuento de ventas: {date}",
+    "deductedNever": "El descuento de cada noche todavía no ha corrido.",
+    "soldSince": "vendidos desde {date}: {count}"
   },
   "SalonItems": {
     "button": "Agregar producto",
@@ -2203,7 +2206,12 @@
     "shareLine": "{name}: esperado {expected}, contado {counted} ({diff})",
     "shareTotal": "Total: faltan {missing} · sobran {extra}",
     "summaryMissing": "Faltan {count}",
-    "summaryExtra": "Sobran {count}"
+    "summaryExtra": "Sobran {count}",
+    "countButton": "Contar inventario",
+    "countTitle": "Conteo del salón",
+    "countHint": "Cuenta lo que hay de cada producto (salón y bodega juntos) y escribe el total. Deja en blanco lo que no vayas a contar. Al guardar, lo contado pasa a ser el stock.",
+    "countSave": "Guardar conteo",
+    "countSavedTitle": "Conteo guardado: {count, plural, one {# producto contado} other {# productos contados}}."
   },
   "Reviews": {
     "day_title": "Reseñas del día ({count})",

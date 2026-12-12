@@ -10,6 +10,7 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { isAdminSession } from '@/lib/adminGuard';
+import { logSalonCount } from '@/lib/salon/dailyDeduct';
 import type { SalonItemErrorCode } from '@/lib/salon/auditTypes';
 
 const CATEGORY_NAME = 'Suministros Salón';
@@ -38,6 +39,7 @@ export async function createSalonItem(input: {
                 select: { id: true }
             })).id;
 
+        const now = new Date();
         await prisma.$transaction(async tx => {
             const group = await tx.salonGroup.findUnique({ where: { name: salonGroup }, select: { id: true } });
             if (!group) await tx.salonGroup.create({ data: { name: salonGroup } });
@@ -58,8 +60,12 @@ export async function createSalonItem(input: {
                     salePrice: 0,
                     salonGroup,
                     autoManage: false,
-                    countedAt: new Date()
+                    countedAt: now
                 }
+            });
+            await logSalonCount(tx, {
+                ingredientId: ingredient.id, at: now, frontBefore: 0, bodegaBefore: 0,
+                front: input.qtyFront, bodega: input.qtyBodega
             });
         });
 

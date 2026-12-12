@@ -4,6 +4,7 @@ import { runToastConsumptionCore } from '@/lib/pos/toastConsumption';
 import { snapshotToastDailySalesCore } from '@/lib/pos/toastDailySales';
 import { lastToastBusinessDates } from '@/lib/pos/toastBusinessDate';
 import { lockToastClosingQty } from '@/lib/salon/liveStock';
+import { deductSalonSales } from '@/lib/salon/dailyDeduct';
 
 // This function receives a GET request and triggers the sync manually via Cron
 export async function GET(request: Request) {
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
         // Toast, writes only PosDailySales; a failure is reported, nothing else.
         let dailySales: unknown;
         let closingLock: unknown = 'not run';
+        let salonDeduct: unknown = 'not run';
         try {
             const reports = await snapshotToastDailySalesCore(lastToastBusinessDates(3));
             dailySales = reports.map(r => ({
@@ -62,6 +64,15 @@ export async function GET(request: Request) {
                     console.error('Cron closing lock failed:', e instanceof Error ? e.message : e);
                     closingLock = { error: e instanceof Error ? e.message : String(e) };
                 }
+                // Salón: take the day's Toast sales off the stored stock, like
+                // the kitchen's nightly deduction. The totals shown do not move;
+                // the count each drink runs from becomes tonight's figure.
+                try {
+                    salonDeduct = await deductSalonSales();
+                } catch (e) {
+                    console.error('Cron salón deduction failed:', e instanceof Error ? e.message : e);
+                    salonDeduct = { error: e instanceof Error ? e.message : String(e) };
+                }
             }
         } catch (e) {
             console.error('Cron Toast daily sales failed:', e instanceof Error ? e.message : e);
@@ -74,7 +85,8 @@ export async function GET(request: Request) {
                 message: `Successfully synced ${result.count} items.`,
                 toast,
                 dailySales,
-                closingLock
+                closingLock,
+                salonDeduct
             });
         } else {
             return NextResponse.json({
