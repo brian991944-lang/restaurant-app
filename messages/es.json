@@ -2327,7 +2327,7 @@
     "codes_title": "Códigos del personal",
     "codes_help": "Toast no comparte los códigos de sus empleados. Elige a la persona y pásale la tablet: escribe el mismo código que usa en Toast, dos veces. Solo se guarda cifrado.",
     "codes_count": "{done} de {total} tienen código",
-    "toast_error": "No se pudo leer la lista de empleados de Toast. Se muestran solo los que ya tienen código.",
+    "toast_error": "No se pudo leer la lista de Toast ahora. Se muestra el personal guardado en nómina.",
     "gone": "Ya no está activo en Toast",
     "has_code": "Con código",
     "no_code": "Sin código",

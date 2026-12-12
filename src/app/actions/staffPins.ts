@@ -33,6 +33,22 @@ export async function getStaffCodes(): Promise<{ rows: StaffCodeRow[]; toastErro
     let toast: Awaited<ReturnType<typeof fetchToastStaff>> = [];
     let toastError = false;
     try { toast = await fetchToastStaff(); } catch { toastError = true; }
+    if (toastError) {
+        // Toast unreachable (or no API secret on this deploy): fall back to the
+        // payroll staff rows that already carry a Toast employee GUID.
+        const local = await prisma.employeeRate.findMany({
+            where: { toastEmployeeGuid: { not: null }, isHidden: false },
+            select: { toastEmployeeGuid: true, toastName: true, employeeName: true, department: true, cloverRole: true }
+        });
+        toast = local
+            .filter(r => r.toastEmployeeGuid)
+            .map(r => ({
+                guid: r.toastEmployeeGuid as string,
+                name: (r.toastName || r.employeeName || 'Staff').trim(),
+                jobTitles: [r.cloverRole || (r.department === 'SALON' ? 'Server' : 'Kitchen')]
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
 
     const rows: StaffCodeRow[] = toast.map(e => {
         const p = byGuid.get(e.guid);
@@ -54,7 +70,8 @@ export async function getStaffCodes(): Promise<{ rows: StaffCodeRow[]; toastErro
             }
         }
     } else {
-        for (const p of pins) rows.push({ guid: p.toastEmployeeGuid, name: p.name, jobTitles: [], role: p.role as StaffRole, hasCode: true, lastLoginAt: p.lastLoginAt?.toISOString() ?? null, gone: false });
+        const listed = new Set(toast.map(e => e.guid));
+        for (const p of pins) if (!listed.has(p.toastEmployeeGuid)) rows.push({ guid: p.toastEmployeeGuid, name: p.name, jobTitles: [], role: p.role as StaffRole, hasCode: true, lastLoginAt: p.lastLoginAt?.toISOString() ?? null, gone: false });
     }
     return { rows, toastError };
 }

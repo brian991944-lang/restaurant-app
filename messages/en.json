@@ -2327,7 +2327,7 @@
     "codes_title": "Staff codes",
     "codes_help": "Toast doesn't share its employees' codes. Pick the person and hand them the tablet: they type the same code they use on Toast, twice. It's stored encrypted only.",
     "codes_count": "{done} of {total} have a code",
-    "toast_error": "Couldn't read the Toast employee list. Showing only people who already have a code.",
+    "toast_error": "Couldn't read the Toast employee list right now. Showing the staff saved in payroll.",
     "gone": "No longer active in Toast",
     "has_code": "Has code",
     "no_code": "No code",
