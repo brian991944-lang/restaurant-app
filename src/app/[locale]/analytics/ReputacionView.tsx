@@ -220,7 +220,13 @@ function ReviewCard({ review, replied, dayLabel, onReplied }: { review: ReviewLi
             const res = await fetch(`/api/gbp/reviews/${encodeURIComponent(review.id)}/reply`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comment })
             });
-            if (!res.ok) { setErr(t('rep_reply_failed')); return; }
+            if (!res.ok) {
+                const j = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+                if (j.error === 'not_admin') setErr(t('rep_reply_not_admin'));
+                else if (j.error === 'google' && j.detail) setErr(t('rep_reply_google', { detail: j.detail }));
+                else setErr(t('rep_reply_failed'));
+                return;
+            }
             onReplied();
             setOpen(false);
         } catch {

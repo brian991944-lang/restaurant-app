@@ -1337,6 +1337,8 @@
     "rep_reply_send": "Post to Google",
     "rep_reply_sending": "Posting…",
     "rep_reply_failed": "The reply could not be posted. Try again.",
+    "rep_reply_not_admin": "Your admin session ran out. Sign out, sign back in with your code, and post again.",
+    "rep_reply_google": "Google did not accept the reply: {detail}",
     "rep_footnote": "Source: Google Business Profile, synced every morning. Reviews are dated by the New York calendar day, not the Toast day. Profile metrics (impressions, calls, directions, website and menu clicks, bookings) are reported by Google 2–3 days late. Themes and dishes are keyword counts on the review text.",
     "sync": "Sync",
     "syncing": "Syncing…",

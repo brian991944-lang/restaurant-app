@@ -1337,6 +1337,8 @@
     "rep_reply_send": "Publicar en Google",
     "rep_reply_sending": "Publicando…",
     "rep_reply_failed": "No se pudo publicar la respuesta. Inténtalo de nuevo.",
+    "rep_reply_not_admin": "Tu sesión de admin venció. Sal y vuelve a entrar con tu código, y publica otra vez.",
+    "rep_reply_google": "Google no aceptó la respuesta: {detail}",
     "rep_footnote": "Fuente: Google Business Profile, sincronizado cada mañana. Las reseñas se fechan por el día natural en Nueva York, no por el día de Toast. Las métricas del perfil (veces visto, llamadas, cómo llegar, clics a la web y al menú, reservas) las reporta Google con 2–3 días de retraso. Los temas y platos son conteos de palabras clave en el texto de las reseñas.",
     "sync": "Sincronizar",
     "syncing": "Sincronizando…",
