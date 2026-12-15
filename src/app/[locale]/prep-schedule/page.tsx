@@ -124,7 +124,7 @@ export default function PrepSchedulePage() {
     };
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
-    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; afterCompletion?: boolean }[]>([]);
+    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; thawedQty?: number; afterCompletion?: boolean }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
     // Limpieza Profunda: Completar asks for photos instead of an amount, and prints no label.
     const [deepCleanCandidate, setDeepCleanCandidate] = useState<PrepTask | null>(null);
@@ -1084,7 +1084,7 @@ export default function PrepSchedulePage() {
                     ingredientId: ing.id, name: ing.nameEs || ing.name,
                     cookNames: prepUsers.find(u => u.id === userId)?.name || '',
                     quantity: `${Number(parseFloat(qtyStr).toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
-                    fridgeOnly: true, afterCompletion: true,
+                    fridgeOnly: true, thawedQty: parseFloat(qtyStr), afterCompletion: true,
                 }]);
             } else {
                 alert(t('PrepSchedule.err_complete_task'));
@@ -1212,7 +1212,7 @@ export default function PrepSchedulePage() {
                                                         onClick={() => setLabelQueue(q => [...q, {
                                                             ingredientId: ing.id, name: ing.nameEs || ing.name, cookNames: preparers,
                                                             quantity: `${Number(totalQty.toFixed(2))} ${displayMetric(ing.metric).toLowerCase()}`.trim(),
-                                                            fridgeOnly: true,
+                                                            fridgeOnly: true, thawedQty: totalQty,
                                                         }])}
                                                         className="btn-secondary"
                                                         style={{ padding: '0.4rem 0.7rem', display: 'flex', alignItems: 'center' }}>
@@ -2144,6 +2144,7 @@ export default function PrepSchedulePage() {
                     cookNames={labelQueue[0].cookNames}
                     initialQuantity={labelQueue[0].quantity}
                     fridgeOnly={labelQueue[0].fridgeOnly}
+                    thawedQty={labelQueue[0].thawedQty}
                     remaining={labelQueue.length - 1}
                     afterCompletion={labelQueue[0].afterCompletion}
                     locale={locale === 'es' ? 'es' : 'en'}

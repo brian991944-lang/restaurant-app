@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { Refrigerator, Snowflake, Printer, Minus, Plus, X } from 'lucide-react';
-import { getLabelProduct, type LabelProduct } from '@/app/actions/labels';
+import { getLabelProduct, getThawMadeDate, type LabelProduct } from '@/app/actions/labels';
 import { getPrepUsers } from '@/app/actions/users';
 import { expiryDate, formatLabelDate, formatLabelTime, shelfLifeDays, splitLabelName, type LabelStorage } from '@/lib/labels';
 import { buildLabelPdf, isAppleTouchDevice } from '@/lib/labelPdf';
@@ -76,6 +76,8 @@ interface Props {
     initialQuantity?: string;
     /** Thawed product: it goes to the fridge and must not be refrozen, so there is nothing to ask. */
     fridgeOnly?: boolean;
+    /** Thawed product: how much was just taken out, to find its batch (first in, first out). */
+    thawedQty?: number;
     /** Labels still waiting after this one (several products finished at once). */
     remaining?: number;
     /** Opened right after a task was completed: the label is optional, so the way out reads "Sin etiqueta". */
@@ -84,7 +86,7 @@ interface Props {
     onClose: () => void;
 }
 
-export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, remaining = 0, afterCompletion, locale, onClose }: Props) {
+export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, thawedQty, remaining = 0, afterCompletion, locale, onClose }: Props) {
     const t = useTranslations('Labels');
     const [product, setProduct] = useState<LabelProduct | null>(null);
     const [storage, setStorage] = useState<LabelStorage | null>(fridgeOnly ? 'FRIDGE' : null);
@@ -120,6 +122,15 @@ export default function LabelPrintModal({ ingredientId, fallbackName, cookNames,
     // and when it came out of the freezer, which is what "Vence" counts from.
     const madeKey = fridgeOnly ? 'thawed' : 'made';
     const [producedOn, setProducedOn] = useState(''); // yyyy-mm-dd from the date picker
+    // Filled in from the batch the thawed portions came from; the cook can still change or clear it.
+    useEffect(() => {
+        if (!fridgeOnly) return;
+        let alive = true;
+        getThawMadeDate(ingredientId, thawedQty)
+            .then(res => { if (alive && res.date) setProducedOn(prev => prev || res.date!); })
+            .catch(() => { /* left blank: the cook types it */ });
+        return () => { alive = false; };
+    }, [fridgeOnly, ingredientId, thawedQty]);
     const producedDate = useMemo(() => {
         if (!fridgeOnly || !/^\d{4}-\d{2}-\d{2}$/.test(producedOn)) return null;
         const [y, m, d] = producedOn.split('-').map(Number);
