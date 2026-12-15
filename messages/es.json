@@ -287,6 +287,7 @@
     "assign_search_showing": "{shown} de {total} tareas",
     "assign_search_empty": "Ninguna tarea coincide con \"{query}\".",
     "assign_selected_count": "{count, plural, one {# seleccionada} other {# seleccionadas}}",
+    "assign_unsent_kept": "{count, plural, one {# cambio sin asignar, guardado en esta tableta hasta las 5 AM} other {# cambios sin asignar, guardados en esta tableta hasta las 5 AM}}",
     "th_category": "Categoría",
     "th_ingredient": "Ingrediente",
     "th_task": "Tarea",

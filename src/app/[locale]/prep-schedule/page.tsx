@@ -16,6 +16,7 @@ import { getDailyPrepTasks, completePrepTask, PrepTask, undoPrepTask, getComplet
 import { getConversionFactor } from '@/lib/conversion';
 import { getAssignmentsForDate, assignNightShiftTasks } from '@/app/actions/nightShift';
 import { getBusinessDate, getBusinessDayOfWeek, getNextBusinessDate } from '@/lib/businessDay';
+import { getAssignDraftFor, getAssignDraftTarget, saveAssignDraftEntry, clearAssignDraftFor, AssignDraftEntry } from '@/lib/prepAssignDraft';
 import { getRecurringRules, createRecurringRule, deleteRecurringRule, getThawableIngredients } from '@/app/actions/recurringPrep';
 import { getPrepUsers } from '@/app/actions/users';
 import { getDropdownOptions } from '@/app/actions/dropdownOptions';
@@ -237,21 +238,53 @@ export default function PrepSchedulePage() {
         setIsLoading(false);
     };
 
+    // What the server already has for the target day, per task.
+    const serverAssignEntry = (ingredientId: string): AssignDraftEntry => {
+        const existing = nightAssignments.find(a => a.ingredientId === ingredientId);
+        return {
+            selected: !!existing,
+            qty: existing ? existing.portionsAssigned.toString() : '',
+            userId: existing ? existing.userId : '',
+            urgent: existing ? existing.isUrgent : false
+        };
+    };
+
+    // Business day the tablet is on; ticks over at the 5 AM cutover so unsent
+    // picks from the night before are dropped even if the tab stays open.
+    const [assignBusinessDay, setAssignBusinessDay] = useState<string>(() => getBusinessDate());
+    useEffect(() => {
+        const id = setInterval(() => {
+            const today = getBusinessDate();
+            if (today === assignBusinessDay) return;
+            setAssignBusinessDay(today);
+            // Hoy / Mañana move with the day; a picked date stays as chosen.
+            if (assignDateMode === 'hoy') setTargetAssignDate(today);
+            else if (assignDateMode === 'manana') setTargetAssignDate(getNextBusinessDate());
+        }, 60_000);
+        return () => clearInterval(id);
+    }, [assignBusinessDay, assignDateMode]);
+
+    // Coming back with unsent picks: open the day they were building.
+    useEffect(() => {
+        const last = getAssignDraftTarget();
+        if (last) {
+            setAssignDateMode(last.mode);
+            setTargetAssignDate(last.target);
+        }
+    }, []);
+
     useEffect(() => {
         if (activeTab === 'night') {
-            const drafts: Record<string, any> = {};
+            // Server state, then the unsent picks kept on this tablet on top,
+            // so leaving the tab (or the app) never drops them.
+            const kept = getAssignDraftFor(targetAssignDate);
+            const drafts: Record<string, AssignDraftEntry> = {};
             prepItems.forEach(item => {
-                const existing = nightAssignments.find(a => a.ingredientId === item.id);
-                drafts[item.id] = {
-                    selected: !!existing,
-                    qty: existing ? existing.portionsAssigned.toString() : '',
-                    userId: existing ? existing.userId : '',
-                    urgent: existing ? existing.isUrgent : false
-                };
+                drafts[item.id] = kept[item.id] ?? serverAssignEntry(item.id);
             });
             setNightDrafts(drafts);
         }
-    }, [nightAssignments, prepItems, activeTab]);
+    }, [nightAssignments, prepItems, activeTab, assignBusinessDay, targetAssignDate]);
 
     useEffect(() => {
         if (activeTab === 'night') {
@@ -875,6 +908,8 @@ export default function PrepSchedulePage() {
         const res = await assignNightShiftTasks(tasksPayload, targetAssignDate);
         setSavingNight(false);
         if (res.success) {
+            // Sent: the server now holds these picks, so the kept draft goes.
+            clearAssignDraftFor(targetAssignDate);
             // Refresh in the background while the confirmation shows.
             const refresh = loadDataForTab('night');
             alert(t('PrepSchedule.alert_tasks_assigned'));
@@ -884,12 +919,20 @@ export default function PrepSchedulePage() {
         }
     };
 
+    // Every change is also kept on this tablet until it is sent or the day resets.
+    const keepNightDraft = (id: string, entry: AssignDraftEntry) => {
+        saveAssignDraftEntry(targetAssignDate, assignDateMode, id, entry);
+        setNightDrafts(prev => ({ ...prev, [id]: entry }));
+    };
+
     const handleNightDraftToggle = (id: string, isSelected: boolean) => {
-        setNightDrafts(prev => ({ ...prev, [id]: { ...prev[id], selected: isSelected } }));
+        const current = nightDrafts[id] ?? serverAssignEntry(id);
+        keepNightDraft(id, { ...current, selected: isSelected });
     };
 
     const handleNightDraftChange = (id: string, field: 'qty' | 'userId' | 'urgent', value: any) => {
-        setNightDrafts(prev => ({ ...prev, [id]: { ...prev[id], [field]: value } }));
+        const current = nightDrafts[id] ?? serverAssignEntry(id);
+        keepNightDraft(id, { ...current, [field]: value });
     };
 
     const renderNightShift = () => {
@@ -901,6 +944,13 @@ export default function PrepSchedulePage() {
             // Limpieza Profunda is assigned from its own tab.
             .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name));
         const nightSelectedCount = nightAssignable.filter(item => nightDrafts[item.id]?.selected).length;
+        const keptForTarget = getAssignDraftFor(targetAssignDate);
+        const nightUnsentCount = nightAssignable.filter(item => {
+            const kept = keptForTarget[item.id];
+            if (!kept) return false;
+            const server = serverAssignEntry(item.id);
+            return kept.selected !== server.selected || (kept.selected && (kept.userId !== server.userId || kept.urgent !== server.urgent));
+        }).length;
         const nightFlatRows = (() => {
             const filtered = nightAssignable
                 .filter(item => !nightQuery || nightFold(`${item.name || ''} ${item.nameEs || ''}`).includes(nightQuery))
@@ -988,10 +1038,11 @@ export default function PrepSchedulePage() {
                                 </button>
                             )}
                         </div>
-                        {(nightQuery || nightSelectedCount > 0) && (
+                        {(nightQuery || nightSelectedCount > 0 || nightUnsentCount > 0) && (
                             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                                 {nightQuery && <span>{t('PrepSchedule.assign_search_showing', { shown: nightFlatRows.length, total: nightAssignable.length })}</span>}
                                 {nightSelectedCount > 0 && <span>{t('PrepSchedule.assign_selected_count', { count: nightSelectedCount })}</span>}
+                                {nightUnsentCount > 0 && <span style={{ color: 'var(--warning, #b45309)' }}>{t('PrepSchedule.assign_unsent_kept', { count: nightUnsentCount })}</span>}
                             </div>
                         )}
                     </div>
