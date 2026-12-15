@@ -13,10 +13,10 @@
  * each with its page component in src/app/[locale]/analytics.
  */
 
-export type AnalyticsView = 'resumen' | 'ventas' | 'personal' | 'cobros' | 'reputacion';
+export type AnalyticsView = 'resumen' | 'ventas' | 'ordenes' | 'personal' | 'cobros' | 'reputacion';
 
 /** Every dashboard, in the order the sidebar dropdown shows them. */
-export const ANALYTICS_VIEWS = ['resumen', 'ventas', 'personal', 'cobros', 'reputacion'] as const;
+export const ANALYTICS_VIEWS = ['resumen', 'ventas', 'ordenes', 'personal', 'cobros', 'reputacion'] as const;
 
 /** The overview is the section's entry point. */
 export const DEFAULT_ANALYTICS_VIEW: AnalyticsView = 'resumen';

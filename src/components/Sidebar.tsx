@@ -21,6 +21,7 @@ import StaffBar from '@/components/staff/StaffBar';
 const ANALYTICS_ICONS: Record<AnalyticsView, typeof Package> = {
     resumen: Gauge,
     ventas: TrendingUp,
+    ordenes: Receipt,
     personal: Users,
     cobros: CreditCard,
     reputacion: Star,

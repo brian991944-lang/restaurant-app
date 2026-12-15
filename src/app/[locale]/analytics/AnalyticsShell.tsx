@@ -17,6 +17,7 @@ import VentasView from './VentasView';
 import CobrosView from './CobrosView';
 import PersonalView from './PersonalView';
 import ReputacionView from './ReputacionView';
+import OrdenesView from './OrdenesView';
 
 /**
  * The frame every Analytics dashboard sits in: the section eyebrow, the
@@ -37,7 +38,7 @@ import ReputacionView from './ReputacionView';
 
 const STORAGE_KEY = 'analytics.range';
 
-/** Dashboards that read the window — every one so far; a future one without a window leaves itself out. */
+/** Dashboards that read the window. Órdenes leaves itself out: it shows one day and has its own day picker. */
 const RANGED_VIEWS: readonly AnalyticsView[] = ['resumen', 'ventas', 'personal', 'cobros', 'reputacion'];
 
 const readStored = (today: string): DateRange | null => {
@@ -227,6 +228,7 @@ export default function AnalyticsShell({ locale, view, today, initialRange }: {
                 </>)}
                 {view === 'resumen' && <ResumenView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
                 {view === 'ventas' && <VentasView range={range} refreshKey={refreshKey} />}
+                {view === 'ordenes' && <OrdenesView locale={locale} today={today} refreshKey={refreshKey} />}
                 {view === 'cobros' && <CobrosView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
                 {view === 'personal' && <PersonalView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
                 {view === 'reputacion' && <ReputacionView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
@@ -292,6 +294,7 @@ export default function AnalyticsShell({ locale, view, today, initialRange }: {
 
             {view === 'resumen' && <ResumenView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
             {view === 'ventas' && <VentasView range={range} refreshKey={refreshKey} />}
+            {view === 'ordenes' && <OrdenesView locale={locale} today={today} refreshKey={refreshKey} />}
             {view === 'cobros' && <CobrosView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
             {view === 'personal' && <PersonalView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
             {view === 'reputacion' && <ReputacionView locale={locale} range={range} today={today} refreshKey={refreshKey} />}
