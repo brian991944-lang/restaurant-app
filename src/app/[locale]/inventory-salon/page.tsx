@@ -13,7 +13,8 @@ import SalonAuditModal from './SalonAuditModal';
 import SalonAddItemModal from './SalonAddItemModal';
 import SalonTabs from './SalonTabs';
 import SalonDeliveryModal from './SalonDeliveryModal';
-import { salonTabOf, type SalonTab } from '@/lib/salon/tabs';
+import { salonTabOf, type SalonTab, type SalonView } from '@/lib/salon/tabs';
+import SalonShoppingList from './SalonShoppingList';
 
 type CloverResult = Awaited<ReturnType<typeof fetchCloverItemsForSalon>>;
 type CloverItem = CloverResult['items'][number];
@@ -177,7 +178,7 @@ const stickyHead: React.CSSProperties = {
 };
 
 /** Rows bucketed by salonGroup for one tab; a missing stock row falls into "Sin grupo". */
-function groupRows(rows: SalonRow[], tab: SalonTab) {
+function groupRows(rows: SalonRow[], tab: SalonView) {
     const grouped = new Map<string, SalonRow[]>();
     for (const row of rows) {
         const key = row.salonStock?.salonGroup || NO_GROUP;
@@ -189,6 +190,16 @@ function groupRows(rows: SalonRow[], tab: SalonTab) {
     const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b, 'es'));
     return { grouped, groupNames };
 }
+
+/** What each Salón item has on hand now (live when Toast could be read), for the shopping list. */
+const stockById = (rows: SalonRow[]): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const row of rows) {
+        const shown = shownStock(row);
+        if (shown) out[row.id] = shown.total;
+    }
+    return out;
+};
 
 /** How many items each tab holds. */
 const tabCounts = (rows: SalonRow[]): Record<SalonTab, number> => ({
@@ -431,7 +442,8 @@ function AdminSalonView() {
     const tAudit = useTranslations('SalonAudit');
     const [isAddItemOpen, setIsAddItemOpen] = useState(false);
     const tItems = useTranslations('SalonItems');
-    const [tab, setTab] = useState<SalonTab>('drinks');
+    const [tab, setTab] = useState<SalonView>('drinks');
+    const [shoppingCount, setShoppingCount] = useState<number | null>(null);
     const [isDeliveryOpen, setIsDeliveryOpen] = useState(false);
     const tDelivery = useTranslations('SalonDelivery');
 
@@ -919,10 +931,14 @@ function AdminSalonView() {
                 )}
 
                 {!isLoadingSalon && !salonError && salonRows.length > 0 && (
-                    <SalonTabs value={tab} onChange={setTab} counts={counts} />
+                    <SalonTabs value={tab} onChange={setTab} counts={counts} withShopping shoppingCount={shoppingCount} />
                 )}
 
-                {!isLoadingSalon && !salonError && salonRows.length > 0 && groupNames.length === 0 && (
+                {!isLoadingSalon && !salonError && salonRows.length > 0 && tab === 'shopping' && (
+                    <SalonShoppingList stock={stockById(salonRows)} onCount={setShoppingCount} />
+                )}
+
+                {!isLoadingSalon && !salonError && salonRows.length > 0 && tab !== 'shopping' && groupNames.length === 0 && (
                     <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', margin: 0 }}>{t('tabEmpty')}</p>
                 )}
 
@@ -1178,7 +1194,7 @@ function AdminSalonView() {
                             }]
                             : [];
                     })}
-                    initialTab={tab}
+                    initialTab={tab === 'shopping' ? 'drinks' : tab}
                     onClose={() => setIsDeliveryOpen(false)}
                     onSaved={() => loadSalon(true)}
                 />
@@ -1197,7 +1213,7 @@ function AdminSalonView() {
                             }]
                             : [];
                     })}
-                    initialTab={tab}
+                    initialTab={tab === 'shopping' ? 'drinks' : tab}
                     onClose={() => setIsAuditOpen(false)}
                     onSaved={() => loadSalon(true)}
                 />
@@ -1301,7 +1317,8 @@ function WorkerSalonTable() {
     const { rows, salesUpdatedAt, deductedAt, isLoading, error, load } = useSalonLive();
     const t = useTranslations('SalonLive');
     const tAudit = useTranslations('SalonAudit');
-    const [tab, setTab] = useState<SalonTab>('drinks');
+    const [tab, setTab] = useState<SalonView>('drinks');
+    const [shoppingCount, setShoppingCount] = useState<number | null>(null);
     const [isCountOpen, setIsCountOpen] = useState(false);
     const { grouped, groupNames } = groupRows(rows, tab);
 
@@ -1347,7 +1364,7 @@ function WorkerSalonTable() {
                             }]
                             : [];
                     })}
-                    initialTab={tab}
+                    initialTab={tab === 'shopping' ? 'drinks' : tab}
                     onClose={() => setIsCountOpen(false)}
                     onSaved={() => load(true)}
                 />
@@ -1371,10 +1388,14 @@ function WorkerSalonTable() {
             )}
 
             {!isLoading && !error && rows.length > 0 && (
-                <SalonTabs value={tab} onChange={setTab} counts={tabCounts(rows)} />
+                <SalonTabs value={tab} onChange={setTab} counts={tabCounts(rows)} withShopping shoppingCount={shoppingCount} />
             )}
 
-            {!isLoading && !error && rows.length > 0 && groupNames.length === 0 && (
+            {!isLoading && !error && rows.length > 0 && tab === 'shopping' && (
+                <SalonShoppingList stock={stockById(rows)} onCount={setShoppingCount} />
+            )}
+
+            {!isLoading && !error && rows.length > 0 && tab !== 'shopping' && groupNames.length === 0 && (
                 <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', margin: 0 }}>{t('tabEmpty')}</p>
             )}
 

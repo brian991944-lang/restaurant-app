@@ -169,6 +169,21 @@ model SalonGroup {
   createdAt DateTime @default(now())
 }
 
+// Salón > Lista de compras: what to buy for the dining room. A row may point
+// at a Salón stock item (ingredientId) so the list shows what is on hand.
+// `checked` = already bought; the WhatsApp share sends the unchecked rows.
+model SalonShoppingItem {
+  id           String   @id @default(cuid())
+  name         String
+  section      String   @default("other")
+  qty          String?
+  checked      Boolean  @default(false)
+  sortOrder    Int      @default(0)
+  ingredientId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model SalonRestock {
   id             String   @id @default(cuid())
   ingredientId   String

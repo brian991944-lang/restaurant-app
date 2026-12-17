@@ -5,6 +5,9 @@
  */
 export type SalonTab = 'drinks' | 'kitchen';
 
+/** The subtabs on screen: the two stock tabs plus the shopping list. */
+export type SalonView = SalonTab | 'shopping';
+
 const DRINK_GROUPS = new Set([
     'sodas', 'soda', 'water', 'agua', 'aguas', 'bebidas', 'drinks',
     'jugos', 'juices', 'cerveza', 'cervezas', 'beer', 'vino', 'vinos', 'wine'
