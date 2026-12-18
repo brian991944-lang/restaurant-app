@@ -78,6 +78,8 @@ interface Props {
     fridgeOnly?: boolean;
     /** Thawed product: how much was just taken out, to find its batch (first in, first out). */
     thawedQty?: number;
+    /** Where it is going, when the caller already asked (Guardar sobras): starts selected, can still be changed. */
+    initialStorage?: LabelStorage;
     /** Labels still waiting after this one (several products finished at once). */
     remaining?: number;
     /** Opened right after a task was completed: the label is optional, so the way out reads "Sin etiqueta". */
@@ -86,10 +88,10 @@ interface Props {
     onClose: () => void;
 }
 
-export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, thawedQty, remaining = 0, afterCompletion, locale, onClose }: Props) {
+export default function LabelPrintModal({ ingredientId, fallbackName, cookNames, initialQuantity, fridgeOnly, thawedQty, initialStorage, remaining = 0, afterCompletion, locale, onClose }: Props) {
     const t = useTranslations('Labels');
     const [product, setProduct] = useState<LabelProduct | null>(null);
-    const [storage, setStorage] = useState<LabelStorage | null>(fridgeOnly ? 'FRIDGE' : null);
+    const [storage, setStorage] = useState<LabelStorage | null>(fridgeOnly ? 'FRIDGE' : (initialStorage ?? null));
     const [copies, setCopies] = useState(1);
     const [quantity, setQuantity] = useState((initialQuantity ?? '').slice(0, 18)); // optional, e.g. "15 croquetas"; blank prints nothing
     const [made] = useState(() => new Date());

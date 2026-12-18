@@ -6,6 +6,7 @@ import WeeklyThawScheduleGrid from '@/components/preparaciones/WeeklyThawSchedul
 import CleaningSheet from '@/components/preparaciones/CleaningSheet';
 import LabelPrintModal from '@/components/preparaciones/LabelPrintModal';
 import DeepCleanCompleteModal from '@/components/preparaciones/DeepCleanCompleteModal';
+import BagStorageStrip from '@/components/preparaciones/BagStorageStrip';
 import DeepCleanTab, { DeepCleanThumbs, DeepCleanPhotoViewer } from '@/components/preparaciones/DeepCleanTab';
 import { undoDeepCleanTask } from '@/app/actions/deepClean';
 import { isDeepCleanCategory } from '@/lib/deepClean';
@@ -125,7 +126,7 @@ export default function PrepSchedulePage() {
     };
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
-    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; thawedQty?: number; afterCompletion?: boolean }[]>([]);
+    const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; thawedQty?: number; afterCompletion?: boolean; initialStorage?: 'FRIDGE' | 'FREEZER' }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
     // Limpieza Profunda: Completar asks for photos instead of an amount, and prints no label.
     const [deepCleanCandidate, setDeepCleanCandidate] = useState<PrepTask | null>(null);
@@ -806,6 +807,7 @@ export default function PrepSchedulePage() {
                         const options = prepItems
                             .filter(item => !fold(item.category?.name || '').includes('descongelar'))
                             .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name))
+                            .filter(item => !item.storesBags)
                             .filter(item => !q || fold(`${item.nameEs || ''} ${item.name}`).includes(q))
                             .slice(0, 40);
                         return (
@@ -860,7 +862,18 @@ export default function PrepSchedulePage() {
                 {isLoading ? (
                     <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>{t('PrepSchedule.loading')}</div>
                 ) : dayView === 'hoy' ? (
-                    renderTaskTable(filterByCook(sortedMorningTasks), t('PrepSchedule.today_table_title'), t('PrepSchedule.no_tasks_today'), true)
+                    <>
+                        {/* Guardar sobras: bags of corazón de cebolla, sobras de tomate…, each with its own weight. */}
+                        <BagStorageStrip
+                            cooks={prepUsers}
+                            locale={locale === 'es' ? 'es' : 'en'}
+                            onStored={(labels) => setLabelQueue(q => [...q, ...labels.map(l => ({
+                                ingredientId: l.ingredientId, name: l.name, cookNames: l.cookNames, quantity: l.quantity,
+                                initialStorage: l.storage, afterCompletion: true,
+                            }))])}
+                        />
+                        {renderTaskTable(filterByCook(sortedMorningTasks), t('PrepSchedule.today_table_title'), t('PrepSchedule.no_tasks_today'), true)}
+                    </>
                 ) : (
                     renderTaskTable(filterByCook(sortedTomorrowTasks), `${t('PrepSchedule.day_tomorrow')} - ${tmwDateStr}`, `${t('PrepSchedule.no_tasks_tomorrow')}${tmwDateStr}`, false)
                 )}
@@ -942,7 +955,9 @@ export default function PrepSchedulePage() {
         const nightAssignable = prepItems
             .filter(item => !(item.category?.name || 'Uncategorized').toLowerCase().includes('descongelar'))
             // Limpieza Profunda is assigned from its own tab.
-            .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name));
+            .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name))
+            // Guardar sobras tasks are done from their strip on Hoy, never assigned.
+            .filter(item => !item.storesBags);
         const nightSelectedCount = nightAssignable.filter(item => nightDrafts[item.id]?.selected).length;
         const keptForTarget = getAssignDraftFor(targetAssignDate);
         const nightUnsentCount = nightAssignable.filter(item => {
@@ -2196,6 +2211,7 @@ export default function PrepSchedulePage() {
                     initialQuantity={labelQueue[0].quantity}
                     fridgeOnly={labelQueue[0].fridgeOnly}
                     thawedQty={labelQueue[0].thawedQty}
+                    initialStorage={labelQueue[0].initialStorage}
                     remaining={labelQueue.length - 1}
                     afterCompletion={labelQueue[0].afterCompletion}
                     locale={locale === 'es' ? 'es' : 'en'}

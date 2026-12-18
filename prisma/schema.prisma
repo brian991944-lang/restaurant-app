@@ -89,6 +89,7 @@ model Ingredient {
   shelfLifeFreezerDays Int?                       // etiquetas: days it lasts in the freezer (null = default in @/lib/labels)
   batchSize      Float?                           // PREP counted in tandas: one tanda = batchSize batchUnit (Huancaína 2 L). null = not counted in tandas
   batchUnit      String?                          // unit of batchSize, e.g. "L"
+  storesBags     Boolean @default(false)          // Guardar sobras: each save logs bags with their own weight (StoredBag), never one overwritten total
   updatedAt      DateTime  @default(now()) @updatedAt
 
   parentId  String?
@@ -108,6 +109,7 @@ model Ingredient {
   cleaningSessions  CleaningSession[]
   cleaningOutputs   CleaningOutput[]
   rawPieces         RawPiece[]
+  storedBags        StoredBag[]
 
   // Conteo (auditoría): the one fridge/freezer this item is counted under. Null = not counted.
   auditEquipmentId  String?
@@ -546,6 +548,26 @@ model RawPiece {
 
   @@unique([ingredientId, number], map: "RawPiece_ingredient_number_key")
   @@index([ingredientId, status], map: "RawPiece_ingredient_status_idx")
+}
+
+// Guardar sobras: one bag of leftovers (corazón de cebolla, sobras de tomate…)
+// with its own weight. Saving adds bags; using or throwing one out closes that
+// bag only. assignmentId = the day's PrepAssignment it was logged under.
+model StoredBag {
+  id           String     @id @default(cuid())
+  ingredientId String
+  weightG      Float
+  location     String     @default("FRIDGE")  // FRIDGE | FREEZER
+  status       String     @default("STORED")  // STORED | USED | DISCARDED
+  assignmentId String?
+  storedByName String?
+  storedAt     DateTime   @default(now())
+  closedAt     DateTime?
+  closedByName String?
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@index([ingredientId, status], map: "StoredBag_ingredient_status_idx")
+  @@index([assignmentId], map: "StoredBag_assignment_idx")
 }
 
 model CleaningOutput {
