@@ -703,10 +703,17 @@ export default function PrepSchedulePage() {
                                                         <span className="hide-on-tablet">{t('PrepSchedule.label_btn')}</span>
                                                     </button>
                                                     )}
+                                                    {task.cleaningRawId && isTodayList ? (
+                                                        /* Several bolas a day: the sheet opens again to log the next one; each bola is undone from its list. */
+                                                        <button onClick={() => setCleaningRawId(task.cleaningRawId!)} className="btn-primary" style={{ padding: '0.4rem 0.7rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+                                                            {t('Limpieza.addBola')}
+                                                        </button>
+                                                    ) : (
                                                     <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                         <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
                                                         <span className="show-on-tablet"><X size={16} /></span>
                                                     </button>
+                                                    )}
                                                 </div>
                                             ) : (
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
@@ -2208,6 +2215,7 @@ export default function PrepSchedulePage() {
                     rawId={cleaningRawId}
                     locale={locale === 'es' ? 'es' : 'en'}
                     onClose={() => setCleaningRawId(null)}
+                    onChanged={() => loadDataForTab('morning')}
                     onDone={(produced, cookNames) => {
                         setCleaningRawId(null);
                         loadDataForTab('morning');

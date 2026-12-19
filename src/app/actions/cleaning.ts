@@ -68,6 +68,14 @@ export interface CleaningContext {
     /** Loose meat counted at the last closing, still in stock (lb). */
     looseLb: number;
     looseBreakdown: { name: string; nameEs: string | null; g: number }[];
+    /** Bolas already cleaned this business day (several per day), newest first. */
+    today: CleaningTodayRow[];
+}
+
+export interface CleaningTodayRow {
+    id: string; createdAt: string; rawWeightLb: number; wasteWeightLb: number; cookNames: string | null;
+    pieceNumber: number | null;
+    outputs: { name: string; nameEs: string | null; qty: number }[];
 }
 
 const GRAMS_PER_LB = 453.59237;
@@ -136,6 +144,16 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
         const cooks = cookRows.map(c => ({ id: c.id, name: c.name ?? '—' }));
         const s = raw.cleaningSessions[0];
         const { pieces, looseLb } = await getPieceSummary(raw.id, raw.metric, stock(raw.inventory));
+        const win = getScheduleWindowUtc(getBusinessDate(new Date()));
+        const todayRows = await prisma.cleaningSession.findMany({
+            where: { rawIngredientId: raw.id, createdAt: { gte: win.start, lte: win.end } },
+            orderBy: { createdAt: 'desc' },
+            select: {
+                id: true, createdAt: true, rawWeightLb: true, wasteWeightLb: true, cookNames: true,
+                rawPiece: { select: { number: true } },
+                outputs: { where: { isWaste: false, qty: { gt: 0 } }, select: { qty: true, ingredient: { select: { name: true, nameEs: true } } } },
+            },
+        });
         return {
             success: true,
             context: {
@@ -154,6 +172,11 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
                 looseBreakdown: pieces.length > 0 && looseLb > 0
                     ? (s?.outputs ?? []).map(o => ({ name: o.ingredient.name, nameEs: o.ingredient.nameEs, g: Math.round(o.leftoverG) }))
                     : [],
+                today: todayRows.map(r => ({
+                    id: r.id, createdAt: r.createdAt.toISOString(), rawWeightLb: r.rawWeightLb, wasteWeightLb: r.wasteWeightLb,
+                    cookNames: r.cookNames, pieceNumber: r.rawPiece?.number ?? null,
+                    outputs: r.outputs.map(o => ({ name: o.ingredient.name, nameEs: o.ingredient.nameEs, qty: o.qty })),
+                })),
             },
         };
     } catch (e: any) {
@@ -279,6 +302,18 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
                 });
 
                 if (!p.taskIngredientId) continue;
+                // Another bola today already closed this task: add this bola's portions to it
+                // (several bolas a day; each session keeps its own portions for undo).
+                const doneToday = await tx.prepAssignment.findFirst({
+                    where: { ingredientId: p.taskIngredientId, completed: true, schedule: { date: { gte: start, lte: end } } },
+                    orderBy: { id: 'asc' },
+                });
+                if (doneToday) {
+                    await tx.prepAssignment.update({ where: { id: doneToday.id }, data: { portionsActual: (doneToday.portionsActual ?? 0) + o.qty, completedAt: now } });
+                    await tx.prepAssignmentCompletedBy.createMany({ data: cooks.map(c => ({ assignmentId: doneToday.id, userId: c.id })), skipDuplicates: true });
+                    assignmentIds.push(doneToday.id);
+                    continue;
+                }
                 const open = await tx.prepAssignment.findFirst({
                     where: { ingredientId: p.taskIngredientId, completed: false, schedule: { date: { gte: start, lte: end } } },
                     orderBy: { id: 'asc' },
@@ -448,8 +483,25 @@ export async function undoCleaningSession(sessionId: string): Promise<{ success:
                 });
             }
             if (session.assignmentIds.length) {
-                await tx.prepAssignment.updateMany({ where: { id: { in: session.assignmentIds } }, data: { completed: false, portionsActual: null, completedAt: null } });
-                await tx.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId: { in: session.assignmentIds } } });
+                // A task shared with other bolas of the day keeps them: only this bola's portions come off.
+                const others = await tx.cleaningSession.findMany({
+                    where: { id: { not: session.id }, assignmentIds: { hasSome: session.assignmentIds } },
+                    select: { assignmentIds: true },
+                });
+                const shared = new Set(others.flatMap(o => o.assignmentIds));
+                const reopen = session.assignmentIds.filter(a => !shared.has(a));
+                const keep = session.assignmentIds.filter(a => shared.has(a));
+                if (reopen.length) {
+                    await tx.prepAssignment.updateMany({ where: { id: { in: reopen } }, data: { completed: false, portionsActual: null, completedAt: null } });
+                    await tx.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId: { in: reopen } } });
+                }
+                if (keep.length) {
+                    const rows = await tx.prepAssignment.findMany({ where: { id: { in: keep } }, select: { id: true, portionsActual: true, ingredient: { select: { parentId: true } } } });
+                    for (const a of rows) {
+                        const mine = session.outputs.find(o => !o.isWaste && o.ingredientId === a.ingredient.parentId)?.qty ?? 0;
+                        await tx.prepAssignment.update({ where: { id: a.id }, data: { portionsActual: Math.max(0, (a.portionsActual ?? 0) - mine) } });
+                    }
+                }
             }
             // The ball goes back to the list of balls to clean.
             await tx.rawPiece.updateMany({ where: { cleaningSessionId: session.id }, data: { status: 'AVAILABLE', cleaningSessionId: null } });

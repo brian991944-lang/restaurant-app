@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { getCleaningContext, completeCleaningSession, type CleaningContext } from '@/app/actions/cleaning';
+import { getCleaningContext, completeCleaningSession, undoCleaningSession, type CleaningContext } from '@/app/actions/cleaning';
 import { computeCleaning, type CleaningFlag } from '@/lib/cleaningMath';
 
 // Hoja de limpieza (cook). One sheet for every task under a raw protein:
@@ -18,15 +18,32 @@ interface Props {
     onClose: () => void;
     /** Called after a successful save with the portions that were produced, for their labels. */
     onDone: (produced: { ingredientId: string; name: string; qty: number }[], cookNames: string) => void;
+    /** Called after a bola of today is undone from the sheet, so the page reloads its tasks. */
+    onChanged?: () => void;
 }
+
+const G_PER_LB = 453.59237;
+type WUnit = 'g' | 'lb';
+/** Kitchen's last choice, per tablet. */
+const readUnit = (key: string, dflt: WUnit): WUnit => {
+    try { const v = localStorage.getItem(key); return v === 'g' || v === 'lb' ? v : dflt; } catch { return dflt; }
+};
+const saveUnit = (key: string, v: WUnit) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
 
 const fmt = (n: number, d = 1) => Number(n.toFixed(d)).toString();
 
-export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onClose, onDone }: Props) {
+export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onClose, onDone, onChanged }: Props) {
     const t = useTranslations('Limpieza');
     const [ctx, setCtx] = useState<CleaningContext | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [units, setUnits] = useState<number>(0);
+    // One bola per cleaning by default: each bola is logged on its own.
+    const [units, setUnits] = useState<number>(1);
+    // Weigh the bola in g or lb, and read every weight on the sheet in g or lb.
+    const [rawUnit, setRawUnitState] = useState<WUnit>('lb');
+    const [viewUnit, setViewUnitState] = useState<WUnit>('lb');
+    useEffect(() => { setRawUnitState(readUnit('limpieza.rawUnit', 'lb')); setViewUnitState(readUnit('limpieza.viewUnit', 'lb')); }, []);
+    const [undoing, setUndoing] = useState<string | null>(null);
+    const [confirmUndo, setConfirmUndo] = useState<string | null>(null);
     const [rawWeight, setRawWeight] = useState('');
     const [waste, setWaste] = useState('');
     const [qty, setQty] = useState<Record<string, number>>({});
@@ -41,25 +58,44 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
     // Loose meat from before goes into this ball unless the cook unticks it.
     const [useLoose, setUseLoose] = useState(true);
 
+    const [reload, setReload] = useState(0);
     useEffect(() => {
         let alive = true;
         getCleaningContext(rawId).then(res => {
             if (!alive) return;
             if (!res.success) { setError(res.error); return; }
             setCtx(res.context);
-            // Start from the last purchase's piece count when it was bought by the piece.
-            const lp = res.context.lastPurchase;
-            if (lp && lp.unit && !/^lb/i.test(lp.unit.trim()) && lp.qty > 0 && lp.qty < 50) setUnits(Math.round(lp.qty));
-            setQty(Object.fromEntries(res.context.products.map(p => [p.id, 0])));
+            setQty(q => Object.fromEntries(res.context.products.map(p => [p.id, q[p.id] ?? 0])));
         });
         return () => { alive = false; };
-    }, [rawId]);
+    }, [rawId, reload]);
+
+    const setRawUnit = (u: WUnit) => {
+        if (u === rawUnit) return;
+        const v = parseFloat(rawWeight);
+        if (v > 0) setRawWeight(u === 'g' ? String(Math.round(v * G_PER_LB)) : fmt(v / G_PER_LB, 2));
+        setRawUnitState(u); saveUnit('limpieza.rawUnit', u);
+    };
+    const setViewUnit = (u: WUnit) => { setViewUnitState(u); saveUnit('limpieza.viewUnit', u); };
+    /** A weight in lb, shown in the unit the cook picked to read. */
+    const w = (lb: number, d = 2) => viewUnit === 'g' ? `${Math.round(lb * G_PER_LB)} g` : `${fmt(lb, d)} lb`;
+    const wNum = (lb: number, d = 1) => viewUnit === 'g' ? String(Math.round(lb * G_PER_LB)) : fmt(lb, d);
+
+    const undoBola = async (id: string) => {
+        if (undoing) return;
+        setUndoing(id); setError(null);
+        const res = await undoCleaningSession(id);
+        setUndoing(null); setConfirmUndo(null);
+        if (!res.success) { setError(res.error); return; }
+        setReload(r => r + 1);
+        onChanged?.();
+    };
 
     const display = (o: { name: string; nameEs: string | null }) => (locale === 'es' && o.nameEs ? o.nameEs : o.name);
     const hasPieces = (ctx?.pieces.length ?? 0) > 0;
     const piece = ctx && pieceId && pieceId !== 'MANUAL' ? ctx.pieces.find(p => p.id === pieceId) ?? null : null;
     // A registered ball with a weight: that weight, nothing to type.
-    const rawLb = piece?.weightLb != null ? piece.weightLb : parseFloat(rawWeight) || 0;
+    const rawLb = piece?.weightLb != null ? piece.weightLb : (parseFloat(rawWeight) || 0) / (rawUnit === 'g' ? G_PER_LB : 1);
     const wasteLb = (parseFloat(waste) || 0) / (wasteUnit === 'g' ? 453.59237 : 1);
     const looseG = ctx ? Math.round(ctx.looseLb * 453.59237) : 0;
     const carryInLb = ctx && useLoose && looseG >= 5 ? ctx.looseLb : 0;
@@ -127,6 +163,17 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         </div>
     );
 
+    const unitToggle = (val: WUnit, set: (u: WUnit) => void, label: string) => (
+        <div role="radiogroup" aria-label={label} style={{ display: 'flex', gap: 2, padding: 3, borderRadius: 10, background: 'rgba(127,127,127,0.12)' }}>
+            {(['g', 'lb'] as const).map(u => (
+                <button key={u} type="button" role="radio" aria-checked={val === u} onClick={() => set(u)}
+                    style={{ minWidth: 44, minHeight: 40, borderRadius: 8, border: 'none', fontFamily: 'inherit', fontSize: '0.9rem', fontWeight: val === u ? 700 : 500, background: val === u ? 'var(--bg-primary)' : 'transparent', color: val === u ? 'var(--text-primary)' : 'var(--text-secondary)', cursor: 'pointer' }}>
+                    {u}
+                </button>
+            ))}
+        </div>
+    );
+
     const FLAG: Record<CleaningFlag, { bg: string; fg: string; border: string }> = {
         OK: { bg: 'rgba(16,185,129,0.12)', fg: 'var(--success)', border: 'rgba(16,185,129,0.35)' },
         LOW: { bg: 'rgba(245,158,11,0.14)', fg: 'var(--warning)', border: 'rgba(245,158,11,0.4)' },
@@ -139,11 +186,12 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
     const balanceText = (() => {
         if (!math || !ctx) return '';
         if (rawLb <= 0) return '';
-        const base = { raw: fmt(usedLb), produced: span(math.producedMinLb, math.producedMaxLb), waste: fmt(wasteLb) };
+        const k = viewUnit === 'g' ? G_PER_LB : 1, d = viewUnit === 'g' ? 0 : 1;
+        const base = { u: viewUnit, raw: wNum(usedLb), produced: span(math.producedMinLb * k, math.producedMaxLb * k, d), waste: wNum(wasteLb) };
         // Missing = even the heaviest portions leave this much; over = even the lightest are too many.
-        if (math.flag === 'MISSING') return t('balanceMissing', { ...base, diff: fmt(math.unaccountedMinLb) });
-        if (math.unaccountedMaxLb < -math.toleranceLb) return t('balanceOver', { ...base, diff: fmt(-math.unaccountedMaxLb) });
-        return t('balanceOk', { ...base, diff: span(Math.abs(math.unaccountedMinLb), Math.abs(math.unaccountedMaxLb)) });
+        if (math.flag === 'MISSING') return t('balanceMissing', { ...base, diff: wNum(math.unaccountedMinLb) });
+        if (math.unaccountedMaxLb < -math.toleranceLb) return t('balanceOver', { ...base, diff: wNum(-math.unaccountedMaxLb) });
+        return t('balanceOk', { ...base, diff: span(Math.abs(math.unaccountedMinLb) * k, Math.abs(math.unaccountedMaxLb) * k, d) });
     })();
     const flagText = math?.flag === 'LOW' ? t('lowYield') : math?.flag === 'HIGH' && math.unaccountedMaxLb >= -math.toleranceLb ? t('highYield') : '';
 
@@ -155,10 +203,46 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                         <div style={{ fontSize: '1.35rem', fontWeight: 700, lineHeight: 1.15 }}>{ctx ? t('title', { name: display(ctx.raw) }) : t('loading')}</div>
                         <div style={{ ...sub, marginTop: 2 }}>{t('subtitle')}</div>
                     </div>
-                    {tag('var(--accent-primary)', t('tagRaw'))}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span style={sub}>{t('viewIn')}</span>
+                        {unitToggle(viewUnit, setViewUnit, t('viewIn'))}
+                    </div>
                 </div>
 
                 {error && <div style={{ padding: '0.6rem 0.8rem', borderRadius: '10px', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>{error}</div>}
+
+                {ctx && ctx.today.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0.6rem 0 0.8rem', borderTop: '1px solid var(--border)' }}>
+                        <div style={{ fontSize: '1rem', fontWeight: 600 }}>{t('todayTitle', { count: ctx.today.length })}</div>
+                        {[...ctx.today].reverse().map((b, i) => (
+                            <div key={b.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '0.5rem 0.75rem', borderRadius: 12, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
+                                <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                                    <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>
+                                        {t('todayBola', { n: i + 1 })} · {w(b.rawWeightLb)}
+                                        <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}> · {new Date(b.createdAt).toLocaleTimeString(locale === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+                                    </div>
+                                    <div style={sub}>
+                                        {b.outputs.map(o => `${display(o)} ${fmt(o.qty, 0)}`).join(' · ')}
+                                        {b.wasteWeightLb > 0 ? ` · ${t('todayWaste', { w: w(b.wasteWeightLb) })}` : ''}
+                                        {b.cookNames ? ` · ${b.cookNames}` : ''}
+                                    </div>
+                                </div>
+                                {confirmUndo === b.id ? (
+                                    <div style={{ display: 'flex', gap: 6 }}>
+                                        <button type="button" onClick={() => setConfirmUndo(null)} disabled={!!undoing}
+                                            style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '0.85rem', cursor: 'pointer' }}>{t('cancel')}</button>
+                                        <button type="button" onClick={() => undoBola(b.id)} disabled={!!undoing}
+                                            style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: 'none', background: 'var(--danger)', color: '#fff', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>{undoing === b.id ? t('saving') : t('todayUndoConfirm')}</button>
+                                    </div>
+                                ) : (
+                                    <button type="button" onClick={() => setConfirmUndo(b.id)} disabled={!!undoing}
+                                        style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: '1px solid var(--danger)', background: 'transparent', color: 'var(--danger)', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>{t('todayUndo')}</button>
+                                )}
+                            </div>
+                        ))}
+                        <div style={{ fontSize: '0.95rem', fontWeight: 600, paddingTop: 4, color: 'var(--accent-primary)' }}>{t('todayNext', { n: ctx.today.length + 1 })}</div>
+                    </div>
+                )}
 
                 {ctx && (<>
                     {hasPieces && step(1, t('ballTitle'), t('ballHint'), (
@@ -170,7 +254,7 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                         <button key={p.id} type="button" onClick={() => { setPieceId(p.id); setRawWeight(''); }}
                                             style={{ minHeight: 48, padding: '0 14px', borderRadius: 12, border: on ? '2px solid var(--accent-primary)' : '1px solid var(--border)', background: on ? 'rgba(59,130,246,0.12)' : 'var(--bg-secondary)', color: 'var(--text-primary)', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 6 }}>
                                             <span style={{ fontSize: '1.15rem', fontWeight: 700 }}>#{p.number}</span>
-                                            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{p.weightLb != null ? `${fmt(p.weightLb, 2)} lb` : t('ballWeigh')}</span>
+                                            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{p.weightLb != null ? w(p.weightLb) : t('ballWeigh')}</span>
                                         </button>
                                     );
                                 })}
@@ -180,7 +264,7 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                 </button>
                             </div>
                             {piece && piece.weightLb != null && (
-                                <div style={{ fontSize: '0.95rem' }}>{t('ballChosen', { n: piece.number, lb: fmt(piece.weightLb, 2) })}</div>
+                                <div style={{ fontSize: '0.95rem' }}>{t('ballChosen', { n: piece.number, w: w(piece.weightLb) })}</div>
                             )}
                             {looseG >= 5 && (
                                 <button type="button" role="checkbox" aria-checked={useLoose} onClick={() => setUseLoose(v => !v)}
@@ -192,8 +276,8 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                             )}
                             {((piece && piece.weightLb == null) || pieceId === 'MANUAL') && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                    <input type="number" inputMode="decimal" min="0" step="any" value={rawWeight} onChange={e => setRawWeight(e.target.value)} placeholder="0.0" style={numBox} aria-label={t('rawWeight')} />
-                                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>lb</span>
+                                    <input type="number" inputMode="decimal" min="0" step="any" value={rawWeight} onChange={e => setRawWeight(e.target.value)} placeholder={rawUnit === 'g' ? '0' : '0.0'} style={numBox} aria-label={t('rawWeight')} />
+                                    {unitToggle(rawUnit, setRawUnit, t('rawWeight'))}
                                     <span style={sub}>{t('ballWeighFirst')}</span>
                                 </div>
                             )}
@@ -208,8 +292,9 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                 <button type="button" aria-label="+" style={stepBtn(true)} onClick={() => setUnits(u => u + 1)}>+</button>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <input type="number" inputMode="decimal" min="0" step="any" value={rawWeight} onChange={e => setRawWeight(e.target.value)} placeholder="0.0" style={numBox} aria-label={t('rawWeight')} />
-                                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>lb</span>
+                                <input type="number" inputMode="decimal" min="0" step="any" value={rawWeight} onChange={e => setRawWeight(e.target.value)} placeholder={rawUnit === 'g' ? '0' : '0.0'} style={numBox} aria-label={t('rawWeight')} />
+                                {unitToggle(rawUnit, setRawUnit, t('rawWeight'))}
+                                {rawLb > 0 && <span style={sub}>= {rawUnit === 'g' ? `${fmt(rawLb, 2)} lb` : `${Math.round(rawLb * G_PER_LB)} g`}</span>}
                             </div>
                         </div>
                     ))}
