@@ -303,6 +303,7 @@
     "err_select_cook": "Please select at least one cook who completed this task.",
     "err_select_cook_short": "Please select a cook.",
     "err_update_task": "Error updating task.",
+    "err_connection": "Couldn't save: the connection dropped or the staff code timed out. Reload the page and try again.",
     "no_tasks_today": "No tasks scheduled for Today (Today's Assigned Tasks).",
     "no_tasks_tomorrow": "No tasks scheduled for Tomorrow - ",
     "add_manual_today": "-- Add Task for Today --",

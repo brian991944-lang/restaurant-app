@@ -88,6 +88,16 @@ export default function PrepSchedulePage() {
     const [amountWarnings, setAmountWarnings] = useState<Set<string>>(new Set());
     const [assignedCooks, setAssignedCooks] = useState<Record<string, string>>({}); // kept: read by handleCompleteTask (flagged unused)
     const [completing, setCompleting] = useState<string | null>(null);
+    // A save that throws (wifi drop, staff code timed out -> 401) must never leave the row frozen.
+    const safeCall = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+        try {
+            return await fn();
+        } catch (err) {
+            console.error('prep-schedule save failed', err);
+            alert(t('PrepSchedule.err_connection'));
+            return null;
+        }
+    };
     const [dayView, setDayView] = useState<'hoy' | 'manana'>('hoy');
     const [cookFilter, setCookFilter] = useState<string>('');
     // Night-shift assignment defaults to the NEXT business day (the crew works
@@ -400,8 +410,8 @@ export default function PrepSchedulePage() {
 
         setCompleting(task.ingredientId);
 
-        const res = await completePrepTask(task.ingredientId, actual, [cookId], task.assignmentId);
-        if (res.success) {
+        const res = await safeCall(() => completePrepTask(task.ingredientId, actual, [cookId], task.assignmentId));
+        if (res?.success) {
             const cookName = prepUsers.find(u => u.id === cookId)?.name || 'Any Cook';
             setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: actual, completedBy: cookName } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: actual, completedBy: cookName } : t));
@@ -416,8 +426,13 @@ export default function PrepSchedulePage() {
         setCompleting(task.ingredientId);
 
         if (deleteTaskReason === 'MISTAKE') {
-            if (task.assignmentId) {
-                await deletePrepAssignment(task.assignmentId);
+            const ok = task.assignmentId ? await safeCall(() => deletePrepAssignment(task.assignmentId!)) : true;
+            if (!ok) {
+                setDeleteTaskCandidate(null);
+                setDeleteTaskReason(null);
+                setDeleteTaskCook('');
+                setCompleting(null);
+                return;
             }
             if (isTodayTasks) {
                 setMorningTasks(prev => prev.filter(t => t.ingredientId !== task.ingredientId));
@@ -432,8 +447,10 @@ export default function PrepSchedulePage() {
             }
             const cook = prepUsers.find(u => u.id === deleteTaskCook);
             const cookName = cook ? cook.name : t('PrepSchedule.unknown_cook');
-            const res = await completePrepTask(task.ingredientId, 0, [deleteTaskCook], task.assignmentId, `Not Necessary, skipped by ${cookName}`);
-            if (res.success) {
+            const res = await safeCall(() => completePrepTask(task.ingredientId, 0, [deleteTaskCook], task.assignmentId, `Not Necessary, skipped by ${cookName}`));
+            if (res === null) {
+                // safeCall already told the cook what happened.
+            } else if (res.success) {
                 if (isTodayTasks) setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: 0, completedBy: cookName } : t));
                 else setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: 0, completedBy: cookName } : t));
             } else {
@@ -461,8 +478,10 @@ export default function PrepSchedulePage() {
         setCompletionCooks([]);
         setCompleting(task.ingredientId);
 
-        const res = await completePrepTask(task.ingredientId, actual, selectedCooks, task.assignmentId);
-        if (res.success) {
+        const res = await safeCall(() => completePrepTask(task.ingredientId, actual, selectedCooks, task.assignmentId));
+        if (res === null) {
+            // safeCall already told the cook what happened; the row goes back to Completar.
+        } else if (res.success) {
             const cookNames = selectedCooks
                 .map(id => prepUsers.find(u => u.id === id)?.name)
                 .filter(Boolean)
@@ -485,17 +504,17 @@ export default function PrepSchedulePage() {
 
         if (task.cleaningSessionId) {
             // Closed by a Hoja de limpieza: reverse raw, portions and merma together, reopen its sibling tasks.
-            const undone = await undoCleaningSession(task.cleaningSessionId);
-            if (!undone.success) alert(undone.error);
+            const undone = await safeCall(() => undoCleaningSession(task.cleaningSessionId!));
+            if (undone && !undone.success) alert(undone.error);
             setCompleting(null);
-            await loadDataForTab('morning');
+            await safeCall(() => loadDataForTab('morning'));
             return;
         }
 
-        const res = task.isDeepClean && task.assignmentId
-            ? await undoDeepCleanTask(task.ingredientId, task.assignmentId)
-            : await undoPrepTask(task.ingredientId, actual, task.assignmentId);
-        if (res.success) {
+        const res = await safeCall(() => task.isDeepClean && task.assignmentId
+            ? undoDeepCleanTask(task.ingredientId, task.assignmentId)
+            : undoPrepTask(task.ingredientId, actual, task.assignmentId));
+        if (res?.success) {
             setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
         }
@@ -1131,11 +1150,13 @@ export default function PrepSchedulePage() {
             }
 
             setCompleting(ing.id);
-            const res = await completePrepTask(ing.id, parseFloat(qtyStr), [userId]);
+            const res = await safeCall(() => completePrepTask(ing.id, parseFloat(qtyStr), [userId]));
 
-            if (res.success) {
-                const logs = await getCompletedPrepLogs();
-                setCompletedLogs(logs);
+            if (res === null) {
+                // safeCall already told the cook what happened.
+            } else if (res.success) {
+                const logs = await safeCall(() => getCompletedPrepLogs());
+                if (logs) setCompletedLogs(logs);
                 setDefrostQuantities(prev => ({ ...prev, [ing.id]: '' }));
                 // Thawed product: label it for the fridge (never back to the freezer).
                 setLabelQueue(q => [...q, {
@@ -1155,14 +1176,18 @@ export default function PrepSchedulePage() {
             setCompleting(ing.id);
 
             let successCount = 0;
+            let failed = false;
             for (const log of logs) {
-                const res = await undoPrepTask(ing.id, log.actualAmount, log.id);
+                const res = await safeCall(() => undoPrepTask(ing.id, log.actualAmount, log.id));
+                if (res === null) { failed = true; break; }
                 if (res?.success) successCount++;
             }
 
             if (successCount > 0) {
-                const freshLogs = await getCompletedPrepLogs();
-                setCompletedLogs(freshLogs);
+                const freshLogs = await safeCall(() => getCompletedPrepLogs());
+                if (freshLogs) setCompletedLogs(freshLogs);
+            } else if (failed) {
+                // safeCall already told the cook what happened.
             } else {
                 alert(t('PrepSchedule.err_undo_task'));
             }
