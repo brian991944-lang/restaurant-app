@@ -164,9 +164,11 @@ interface MenuItemInput {
     photoZoom?: number;          // favorites-band cover zoom, 100-300 %
     photoFit?: string;           // favorites-band fit: "cover" or "contain"
     videoUrl?: string | null;
+    // App-owned on every dish, Clover-linked or not: the Clover sync only seeds
+    // it when it creates a dish.
     isAvailable?: boolean;
-    // App-owned "hide this dish". Separate from isAvailable, which the Clover
-    // sync owns — see the MenuItem model for why they are two columns.
+    // The Eye button's "hide this dish". Both must allow a dish for guests to
+    // see it — see the MenuItem model.
     hiddenInApp?: boolean;
     isFeatured?: boolean;
 }
@@ -251,15 +253,6 @@ export async function updateMenuItem(id: string, data: MenuItemInput) {
         }
         const tagErr = taglineError(data);
         if (tagErr) return { success: false, error: tagErr };
-        // isAvailable is Clover-owned on a linked row: syncMenuFromClover
-        // rewrites it on every run, so accepting it here would be silently
-        // undone (the same two-owners bug the Eye button had before it moved
-        // to hiddenInApp). Dropped for linked rows; app-only dishes keep it.
-        let isAvailable = data.isAvailable;
-        if (isAvailable !== undefined) {
-            const existing = await prisma.menuItem.findUnique({ where: { id }, select: { cloverId: true } });
-            if (existing?.cloverId) isAvailable = undefined;
-        }
         const item = await prisma.menuItem.update({
             where: { id },
             data: {
@@ -290,7 +283,7 @@ export async function updateMenuItem(id: string, data: MenuItemInput) {
                 ...(data.photoZoom !== undefined ? { photoZoom: data.photoZoom } : {}),
                 ...(data.photoFit !== undefined ? { photoFit: data.photoFit } : {}),
                 ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl?.trim() || null } : {}),
-                ...(isAvailable !== undefined ? { isAvailable } : {}),
+                ...(data.isAvailable !== undefined ? { isAvailable: data.isAvailable } : {}),
                 ...(data.hiddenInApp !== undefined ? { hiddenInApp: data.hiddenInApp } : {}),
                 ...(data.isFeatured !== undefined ? { isFeatured: data.isFeatured } : {})
                 // cloverId / digitalRecipeId intentionally untouched — managed by the

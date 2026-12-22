@@ -321,19 +321,18 @@ model MenuItem {
   sizeLabelsEn    String[] @default([])
   sizeLabelsEs    String[] @default([])
   sizePrices      Float[]  @default([])
-  // Clover-owned: mirrors Clover's `available` flag on every sync.
+  // App-owned: the "Disponible" checkbox in the dish editor. The Clover sync
+  // seeds it when it creates a dish and never writes it again.
   isAvailable     Boolean @default(true)
   // App-owned, NEVER written by the sync. The admin's own "hide this dish"
-  // switch. Kept separate from isAvailable because "86'd in the POS" and
-  // "hidden on the digital menu" are different facts with different owners —
-  // folding them into one column means each sync silently undoes the admin.
+  // switch (the Eye button in the dish list), separate from isAvailable.
   // The public menu requires isAvailable AND NOT hiddenInApp.
   hiddenInApp     Boolean @default(false)
   // App-owned, NEVER written by the sync. "Sold out for today": the item is
   // sold out while getBusinessDate(soldOutAt) equals the current business date
   // (src/lib/businessDay.ts, 5 AM NY cutover). No clearing job — the mark
   // expires by itself when the business day rolls over. Distinct from
-  // isAvailable (86'd in the POS, Clover-owned) and hiddenInApp (admin hide).
+  // isAvailable ("Disponible") and hiddenInApp (the Eye button).
   soldOutAt       DateTime?
   isFeatured      Boolean @default(false)
   featuredRank    Int?    // "most ordered" band on the public menu: lower rank shows first (null = not featured)

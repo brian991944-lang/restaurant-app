@@ -3,7 +3,7 @@
 // { generatedAt, businessDate, sections: [{ ...category, items: [...] }] }.
 // Built on loadMenuSnapshot (src/lib/menuSnapshot.ts), so the filter and the
 // field list are the ones the guest-facing menu already uses: items must be
-// isAvailable (not 86'd in Clover) AND NOT hiddenInApp (admin hide), placed in
+// isAvailable ("Disponible" in the dish editor) AND NOT hiddenInApp (admin hide), placed in
 // an ACTIVE category, ordered by sortOrder. Every object is assembled field by
 // field — never spread from a Prisma row — so cost, recipe, inventory and
 // Clover fields (targetFoodCostPct, digitalRecipeId, cloverId, cloverSyncedAt,

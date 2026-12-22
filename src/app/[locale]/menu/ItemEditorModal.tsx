@@ -306,9 +306,9 @@ export default function ItemEditorModal({ isOpen, onClose, onSaved, categories, 
             photoZoom,
             photoFit,
             videoUrl,
-            // Clover-owned on a linked dish: never sent, so a stale form value
-            // cannot fight the next sync. updateMenuItem drops it server-side too.
-            ...(isCloverLinked ? {} : { isAvailable }),
+            // Sent only when changed in this form, so an editor opened on an old
+            // list cannot switch a dish off as a side effect of another edit.
+            ...(!initialData || isAvailable !== (initialData.isAvailable ?? true) ? { isAvailable } : {}),
             isFeatured
         };
         const result = initialData
@@ -585,26 +585,20 @@ export default function ItemEditorModal({ isOpen, onClose, onSaved, categories, 
                     </div>
 
                     <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
-                        {/* isAvailable is Clover-owned on a linked dish (the sync mirrors
-                            Clover's `available` flag on every run), so it is shown
-                            read-only there — same rule as name and salePrice. App-only
-                            dishes have nothing to overwrite them and stay editable. */}
+                        {/* isAvailable is app-owned on every dish, Clover-linked or not. */}
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: isCloverLinked ? 'not-allowed' : 'pointer', minHeight: '44px', ...(isCloverLinked ? { opacity: 0.6 } : {}) }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', minHeight: '44px' }}>
                                 <input
                                     type="checkbox"
                                     checked={isAvailable}
                                     onChange={e => setIsAvailable(e.target.checked)}
-                                    disabled={isCloverLinked}
                                     style={{ width: '20px', height: '20px' }}
                                 />
                                 <span>Disponible</span>
                             </label>
-                            {isCloverLinked && (
-                                <span style={lockedNoteStyle}>
-                                    Se edita en Clover. Para quitarlo del menú usa el Ojo (ocultar) o «Agotado hoy» en la lista de platos.
-                                </span>
-                            )}
+                            <span style={lockedNoteStyle}>
+                                Apagado, no sale en el menú hasta que lo vuelvas a encender. Solo por hoy: «Agotado hoy» en la lista de platos.
+                            </span>
                         </div>
                         <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', minHeight: '44px' }}>
                             <input type="checkbox" checked={isFeatured} onChange={e => setIsFeatured(e.target.checked)} style={{ width: '20px', height: '20px' }} />

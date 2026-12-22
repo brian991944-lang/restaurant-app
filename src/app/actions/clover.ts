@@ -953,8 +953,12 @@ export async function syncSalonFromClover(): Promise<{
  * ownership split. Clover is the source of truth for IDENTITY and COMMERCE;
  * the app is the source of truth for everything a guest reads.
  *
- *   Clover-owned on MenuItem   cloverId, name, salePrice, menuCategoryId,
- *                              isAvailable
+ *   Clover-owned on MenuItem   cloverId, name, salePrice, menuCategoryId
+ *   App-owned after create     isAvailable: a NEW dish starts from Clover's
+ *                              flag, and from then on only the app changes it.
+ *                              The restaurant sells through Toast, so Clover's
+ *                              flags are stale and used to switch live dishes
+ *                              off on every run
  *   App-owned, never written   nameEn, nameEs, descriptionEn (seeded once on
  *                              create, then app-owned), descriptionEs,
  *                              whyEn/Es, componentsEn/Es, tags, taglineEn/Es,
@@ -978,8 +982,8 @@ export async function syncSalonFromClover(): Promise<{
  * this sync writes none of those columns on create or on update.
  *
  * Rows are never deleted. Recipes, modifiers and food-costing hang off
- * MenuItem, so an item that vanishes from Clover is flagged (cloverMissingAt)
- * and hidden (isAvailable=false), not removed.
+ * MenuItem, so an item that vanishes from Clover is only flagged
+ * (cloverMissingAt). It stays on the menu until someone switches it off here.
  */
 
 // An item must clear all four bars to take part in the sync.
@@ -1115,7 +1119,7 @@ export async function syncMenuFromClover(): Promise<{
         dbItems = await prisma.menuItem.findMany({
             select: {
                 id: true, name: true, cloverId: true, salePrice: true,
-                menuCategoryId: true, isAvailable: true, descriptionEn: true,
+                menuCategoryId: true, descriptionEn: true,
                 cloverMissingAt: true,
             },
         });
@@ -1135,7 +1139,6 @@ export async function syncMenuFromClover(): Promise<{
         const name = (el.name || '').trim();
         const cloverId: string = el.id;
         const salePrice = el.price / 100;
-        const isAvailable = el.available !== false;
         const menuCategoryId = catTargets.get(el.categories.elements[0].id) ?? null;
         const description = typeof el.description === 'string' ? el.description.trim() : '';
 
@@ -1146,15 +1149,15 @@ export async function syncMenuFromClover(): Promise<{
                 linked.name === name &&
                 linked.salePrice === salePrice &&
                 linked.menuCategoryId === menuCategoryId &&
-                linked.isAvailable === isAvailable &&
                 linked.cloverMissingAt === null;
             if (same) { unchanged++; continue; }
             ops.push({
                 kind: 'update',
                 run: prisma.menuItem.update({
                     where: { id: linked.id },
-                    // Clover-owned fields only. Nothing a guest reads is touched.
-                    data: { name, salePrice, menuCategoryId, isAvailable, cloverSyncedAt: now, cloverMissingAt: null },
+                    // Clover-owned fields only: never isAvailable, never the
+                    // app-written guest copy.
+                    data: { name, salePrice, menuCategoryId, cloverSyncedAt: now, cloverMissingAt: null },
                 }),
             });
             continue;
@@ -1174,7 +1177,7 @@ export async function syncMenuFromClover(): Promise<{
                 run: prisma.menuItem.update({
                     where: { id: byName.id },
                     data: {
-                        cloverId, name, salePrice, menuCategoryId, isAvailable,
+                        cloverId, name, salePrice, menuCategoryId,
                         cloverSyncedAt: now, cloverMissingAt: null,
                         // Seed the description only if the row has none; an
                         // existing app-written description is app-owned.
@@ -1189,7 +1192,9 @@ export async function syncMenuFromClover(): Promise<{
             kind: 'create',
             run: prisma.menuItem.create({
                 data: {
-                    name, cloverId, salePrice, menuCategoryId, isAvailable,
+                    name, cloverId, salePrice, menuCategoryId,
+                    // Seeded once; app-owned from here on.
+                    isAvailable: el.available !== false,
                     cloverSyncedAt: now,
                     ...(description ? { descriptionEn: description } : {}),
                 },
@@ -1197,8 +1202,8 @@ export async function syncMenuFromClover(): Promise<{
         });
     }
 
-    // ── 5. Orphans: linked rows Clover no longer returns. Flagged and hidden,
-    // never deleted — recipes and food-costing hang off these rows. ──
+    // ── 5. Orphans: linked rows Clover no longer returns. Only flagged: their
+    // availability is the app's, and recipes and food-costing hang off them. ──
     const liveIds = new Set<string>(cloverItems.map((i: any) => i.id));
     const orphans = dbItems.filter(i => i.cloverId && !liveIds.has(i.cloverId) && !i.cloverMissingAt);
     for (const o of orphans) {
@@ -1206,7 +1211,7 @@ export async function syncMenuFromClover(): Promise<{
             kind: 'orphan',
             run: prisma.menuItem.update({
                 where: { id: o.id },
-                data: { cloverMissingAt: now, isAvailable: false },
+                data: { cloverMissingAt: now },
             }),
         });
     }

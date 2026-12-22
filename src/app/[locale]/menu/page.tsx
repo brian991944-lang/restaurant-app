@@ -157,8 +157,9 @@ export default function MenuAdminPage() {
         }
     };
 
-    // The Eye button writes hiddenInApp, NOT isAvailable: isAvailable mirrors
-    // Clover's own flag and the next sync would undo anything set here.
+    // The Eye button writes hiddenInApp, NOT isAvailable: isAvailable is the
+    // "Disponible" checkbox in the dish editor. The Clover sync writes neither
+    // on a dish that already exists.
     const handleToggleHidden = async (item: any) => {
         const newValue = !item.hiddenInApp;
         setItems(prev => prev.map(i => i.id === item.id ? { ...i, hiddenInApp: newValue } : i));
@@ -502,7 +503,7 @@ export default function MenuAdminPage() {
                                             ? 'Oculto por el equipo — clic para mostrar'
                                             : (item.isAvailable
                                                 ? 'Visible en el menú — clic para ocultar'
-                                                : 'No disponible en Clover — clic para ocultarlo también aquí')
+                                                : 'No disponible (se enciende en Editar) — clic para ocultarlo también aquí')
                                     }
                                 >
                                     {item.hiddenInApp ? <EyeOff size={18} /> : <Eye size={18} />}

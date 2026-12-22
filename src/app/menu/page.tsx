@@ -15,8 +15,8 @@ export default async function PublicMenuPage() {
             select: { id: true, nameEn: true, nameEs: true, subtitleEn: true, subtitleEs: true, sortOrder: true },
         }),
         prisma.menuItem.findMany({
-            // isAvailable is Clover-owned (86'd in the POS); hiddenInApp is the
-            // admin's own switch. A dish must clear both to reach a guest.
+            // isAvailable is "Disponible" in the dish editor; hiddenInApp is the
+            // Eye button. A dish must clear both to reach a guest.
             // soldOutAt does NOT filter: a sold-out dish stays visible, marked.
             where: { isAvailable: true, hiddenInApp: false, menuCategoryId: { not: null } },
             orderBy: { sortOrder: 'asc' },

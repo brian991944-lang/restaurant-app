@@ -18,8 +18,8 @@ import { createHash, randomBytes } from 'crypto';
 import prisma from '@/lib/prisma';
 import { getBusinessDate } from '@/lib/businessDay';
 
-// Same three bars as the public page: 86'd in Clover (isAvailable), hidden by
-// the admin (hiddenInApp), or not placed in a digital-menu category.
+// Same three bars as the public page: switched off in the dish editor
+// (isAvailable), hidden with the Eye button (hiddenInApp), or not placed in a digital-menu category.
 export const PUBLIC_MENU_ITEM_WHERE = {
     isAvailable: true,
     hiddenInApp: false,
