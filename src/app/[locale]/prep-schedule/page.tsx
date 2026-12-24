@@ -197,6 +197,8 @@ export default function PrepSchedulePage() {
     // It joins today's list and is completed like any other task.
     const [quickAddOpen, setQuickAddOpen] = useState(false);
     const [quickAddQuery, setQuickAddQuery] = useState('');
+    // A Guardar task picked in the search box opens its bag form in the strip.
+    const [openBagFor, setOpenBagFor] = useState<string | null>(null);
     const [quickAdding, setQuickAdding] = useState(false);
 
     const handleQuickAddTask = async (ingredientId: string) => {
@@ -814,7 +816,6 @@ export default function PrepSchedulePage() {
                         const options = prepItems
                             .filter(item => !fold(item.category?.name || '').includes('descongelar'))
                             .filter(item => !isDeepCleanCategory(item.category?.nameEs) && !isDeepCleanCategory(item.category?.name))
-                            .filter(item => !item.storesBags)
                             .filter(item => !q || fold(`${item.nameEs || ''} ${item.name}`).includes(q))
                             .slice(0, 40);
                         return (
@@ -846,15 +847,20 @@ export default function PrepSchedulePage() {
                                             {options.length === 0 ? (
                                                 <div style={{ padding: '0.8rem 1rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{t('PrepSchedule.quick_add_empty')}</div>
                                             ) : options.map(item => {
-                                                const already = onList.has(item.id);
+                                                const bags = !!item.storesBags;
+                                                const already = !bags && onList.has(item.id);
                                                 return (
                                                     <button
                                                         key={item.id}
                                                         disabled={already || quickAdding}
-                                                        onClick={() => handleQuickAddTask(item.id)}
+                                                        onClick={() => {
+                                                            if (bags) { setOpenBagFor(item.id); setQuickAddOpen(false); setQuickAddQuery(''); }
+                                                            else handleQuickAddTask(item.id);
+                                                        }}
                                                         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.7rem 1rem', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border)', color: already ? 'var(--text-secondary)' : 'var(--text-primary)', cursor: already ? 'default' : 'pointer', fontSize: '0.95rem' }}>
                                                         <span>{item.nameEs || item.name}</span>
                                                         {already && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{t('PrepSchedule.quick_add_already')}</span>}
+                                                        {bags && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap', color: 'var(--accent-primary)' }}>{t('BagStorage.store_btn')}</span>}
                                                     </button>
                                                 );
                                             })}
@@ -870,10 +876,12 @@ export default function PrepSchedulePage() {
                     <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>{t('PrepSchedule.loading')}</div>
                 ) : dayView === 'hoy' ? (
                     <>
-                        {/* Guardar sobras: bags of corazón de cebolla, sobras de tomate…, each with its own weight. */}
+                        {/* Guardar sobras: bags of corazón de cebolla, corazón de tomate…, each with its own weight. */}
                         <BagStorageStrip
                             cooks={prepUsers}
                             locale={locale === 'es' ? 'es' : 'en'}
+                            openIngredientId={openBagFor}
+                            onOpenHandled={() => setOpenBagFor(null)}
                             onStored={(labels) => setLabelQueue(q => [...q, ...labels.map(l => ({
                                 ingredientId: l.ingredientId, name: l.name, cookNames: l.cookNames, quantity: l.quantity,
                                 initialStorage: l.storage, afterCompletion: true,

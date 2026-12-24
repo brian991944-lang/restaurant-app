@@ -7,14 +7,17 @@ import { closeStoredBag, deleteStoredBag, getBagStorage, storeBags, type BagLoca
 import { expiryDate, formatLabelDate, shelfLifeDays } from '@/lib/labels';
 
 // Guardar sobras: a strip on Preparaciones › Hoy, one card per storage task
-// (corazón de cebolla, sobras de tomate). "Guardar bolsas" logs one or more
-// bags, each with its own weight; every save adds bags. "Ver bolsas" lists what
+// (corazón de cebolla, corazón de tomate para fondos). "Guardar bolsas" logs one
+// or more bags, each with its own weight in g or lb (stored in grams); every save adds bags. "Ver bolsas" lists what
 // is stored, bag by bag, where cooks mark a bag used or thrown out.
 
 interface Props {
     cooks: { id: string; name: string }[];
     locale: 'es' | 'en';
     /** After a save: one label per bag, with its weight and where it went. */
+    /** Set when the cook picks a Guardar task in the Hoy search box: open its bag form. */
+    openIngredientId?: string | null;
+    onOpenHandled?: () => void;
     onStored: (labels: { ingredientId: string; name: string; cookNames: string; quantity: string; storage: BagLocation }[]) => void;
 }
 
@@ -27,15 +30,39 @@ export function formatGrams(g: number): string {
     return `${Number(g.toFixed(1))} g`;
 }
 
-export default function BagStorageStrip({ cooks, locale, onStored }: Props) {
+const G_PER_LB = 453.59237;
+export type WeightUnit = 'g' | 'lb';
+const UNIT_KEY = 'guardar.weightUnit';
+/** The kitchen's last pick on this tablet. */
+const readUnit = (): WeightUnit => {
+    try { return localStorage.getItem(UNIT_KEY) === 'lb' ? 'lb' : 'g'; } catch { return 'g'; }
+};
+const saveUnit = (u: WeightUnit) => { try { localStorage.setItem(UNIT_KEY, u); } catch { /* private mode */ } };
+
+/** Grams shown in the unit the cook works in. */
+export function formatWeight(g: number, unit: WeightUnit): string {
+    return unit === 'lb' ? `${Number((g / G_PER_LB).toFixed(2))} lb` : formatGrams(g);
+}
+
+export default function BagStorageStrip({ cooks, locale, openIngredientId, onOpenHandled, onStored }: Props) {
     const t = useTranslations('BagStorage');
     const tp = useTranslations('PrepSchedule');
     const [tasks, setTasks] = useState<BagStorageTask[]>([]);
     const [storing, setStoring] = useState<BagStorageTask | null>(null);
     const [viewing, setViewing] = useState<string | null>(null);
+    const [unit, setUnitState] = useState<WeightUnit>('g');
+    useEffect(() => { setUnitState(readUnit()); }, []);
+    const setUnit = (u: WeightUnit) => { setUnitState(u); saveUnit(u); };
 
     const load = useCallback(async () => setTasks(await getBagStorage()), []);
     useEffect(() => { load(); }, [load]);
+
+    // Picked from the search box on Hoy.
+    useEffect(() => {
+        if (!openIngredientId) return;
+        const task = tasks.find(x => x.ingredientId === openIngredientId);
+        if (task) { setStoring(task); onOpenHandled?.(); }
+    }, [openIngredientId, tasks, onOpenHandled]);
 
     if (tasks.length === 0) return null;
     const viewingTask = tasks.find(x => x.ingredientId === viewing) ?? null;
@@ -58,7 +85,7 @@ export default function BagStorageStrip({ cooks, locale, onStored }: Props) {
                                     <span style={{ color: 'var(--text-secondary)' }}>{t('nothing_stored')}</span>
                                 ) : (
                                     <>
-                                        <b>{t('bags_count', { count: task.bags.length })}</b> · <b>{formatGrams(total)}</b>
+                                        <b>{t('bags_count', { count: task.bags.length })}</b> · <b>{formatWeight(total, unit)}</b>
                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
                                             {[fridge ? t('in_fridge', { count: fridge }) : null, freezer ? t('in_freezer', { count: freezer }) : null].filter(Boolean).join(' · ')}
                                         </div>
@@ -84,12 +111,14 @@ export default function BagStorageStrip({ cooks, locale, onStored }: Props) {
                 <StoreBagsModal
                     task={storing}
                     cooks={cooks}
+                    unit={unit}
+                    onUnitChange={setUnit}
                     onClose={() => setStoring(null)}
                     onSaved={(bags, cookNames) => {
                         const task = storing;
                         setStoring(null);
                         load();
-                        onStored(bags.map(b => ({ ingredientId: task.ingredientId, name: task.name, cookNames, quantity: formatGrams(b.weightG), storage: b.location })));
+                        onStored(bags.map(b => ({ ingredientId: task.ingredientId, name: task.name, cookNames, quantity: formatWeight(b.weightG, unit), storage: b.location })));
                     }}
                     t={t}
                     tp={tp}
@@ -97,7 +126,7 @@ export default function BagStorageStrip({ cooks, locale, onStored }: Props) {
             )}
 
             {viewingTask && (
-                <BagListModal task={viewingTask} cooks={cooks} locale={locale} onClose={() => setViewing(null)} onChanged={load} t={t} tp={tp} />
+                <BagListModal task={viewingTask} cooks={cooks} locale={locale} unit={unit} onClose={() => setViewing(null)} onChanged={load} t={t} tp={tp} />
             )}
         </div>
     );
@@ -105,8 +134,8 @@ export default function BagStorageStrip({ cooks, locale, onStored }: Props) {
 
 type T = ReturnType<typeof useTranslations>;
 
-function StoreBagsModal({ task, cooks, onClose, onSaved, t, tp }: {
-    task: BagStorageTask; cooks: { id: string; name: string }[]; onClose: () => void;
+function StoreBagsModal({ task, cooks, unit, onUnitChange, onClose, onSaved, t, tp }: {
+    task: BagStorageTask; cooks: { id: string; name: string }[]; unit: WeightUnit; onUnitChange: (u: WeightUnit) => void; onClose: () => void;
     onSaved: (bags: StoredBagRow[], cookNames: string) => void; t: T; tp: T;
 }) {
     const [weights, setWeights] = useState<string[]>(['']);
@@ -118,14 +147,25 @@ function StoreBagsModal({ task, cooks, onClose, onSaved, t, tp }: {
     const parsed = weights.map(w => parseFloat(w.replace(',', '.')));
     const filled = parsed.filter(w => Number.isFinite(w) && w > 0);
     const hasBad = weights.some((w, i) => w.trim() !== '' && !(parsed[i] > 0));
-    const total = filled.reduce((s, w) => s + w, 0);
+    const toG = (v: number) => (unit === 'lb' ? Math.round(v * G_PER_LB * 10) / 10 : v);
+    const total = filled.reduce((s, w) => s + toG(w), 0);
+    // Switching unit converts what's already typed, so a weighed bag isn't lost.
+    const switchUnit = (u: WeightUnit) => {
+        if (u === unit) return;
+        setWeights(prev => prev.map(w => {
+            const v = parseFloat(w.replace(',', '.'));
+            if (!(v > 0)) return w;
+            return u === 'g' ? String(Math.round(v * G_PER_LB)) : String(Number((v / G_PER_LB).toFixed(2)));
+        }));
+        onUnitChange(u);
+    };
     const canSave = !saving && filled.length > 0 && !hasBad && selected.length > 0;
 
     const save = async () => {
         if (!canSave) return;
         setSaving(true);
         setError(null);
-        const res = await storeBags({ ingredientId: task.ingredientId, weightsG: filled, location, userIds: selected });
+        const res = await storeBags({ ingredientId: task.ingredientId, weightsG: filled.map(toG), location, userIds: selected });
         setSaving(false);
         if (res.success) onSaved(res.bags, res.cookNames);
         else setError(t(`err_${res.code}`));
@@ -160,18 +200,28 @@ function StoreBagsModal({ task, cooks, onClose, onSaved, t, tp }: {
                     {locButton('FREEZER', Snowflake, t('freezer'))}
                 </div>
 
-                <p style={{ fontWeight: 600, margin: '1.25rem 0 0.25rem 0' }}>{t('weights_label')}</p>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', margin: '1.25rem 0 0.25rem 0' }}>
+                    <p style={{ fontWeight: 600, margin: 0 }}>{t('weights_label')}</p>
+                    <div role="radiogroup" aria-label={t('unit_label')} style={{ display: 'flex', gap: 2, padding: 3, borderRadius: 10, background: 'rgba(127,127,127,0.12)' }}>
+                        {(['g', 'lb'] as const).map(u => (
+                            <button key={u} type="button" role="radio" aria-checked={unit === u} onClick={() => switchUnit(u)}
+                                style={{ minWidth: 44, minHeight: 40, borderRadius: 8, border: 'none', fontFamily: 'inherit', fontSize: '0.9rem', fontWeight: unit === u ? 700 : 500, background: unit === u ? 'var(--bg-primary)' : 'transparent', color: unit === u ? 'var(--text-primary)' : 'var(--text-secondary)', cursor: 'pointer' }}>
+                                {u}
+                            </button>
+                        ))}
+                    </div>
+                </div>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 0.6rem 0' }}>{t('weights_hint')}</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                     {weights.map((w, i) => (
                         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                             <span style={{ width: '5.5rem', color: 'var(--text-secondary)' }}>{t('bag_n', { n: i + 1 })}</span>
-                            <input type="number" inputMode="decimal" min="0" step="1" autoFocus={i === weights.length - 1}
+                            <input type="number" inputMode="decimal" min="0" step={unit === 'lb' ? '0.01' : '1'} autoFocus={i === weights.length - 1}
                                 aria-label={t('bag_n', { n: i + 1 })}
                                 value={w}
                                 onChange={e => setWeights(prev => prev.map((x, j) => (j === i ? e.target.value : x)))}
                                 style={{ ...input, borderColor: w.trim() !== '' && !(parsed[i] > 0) ? 'var(--danger)' : 'var(--border)' }} />
-                            <span style={{ color: 'var(--text-secondary)' }}>g</span>
+                            <span style={{ color: 'var(--text-secondary)' }}>{unit}</span>
                             {weights.length > 1 && (
                                 <button type="button" aria-label={t('remove_bag')} onClick={() => setWeights(prev => prev.filter((_, j) => j !== i))}
                                     style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', minWidth: '40px', minHeight: '40px' }}>
@@ -188,7 +238,7 @@ function StoreBagsModal({ task, cooks, onClose, onSaved, t, tp }: {
                     </button>
                 )}
                 {filled.length > 0 && (
-                    <p style={{ fontWeight: 600, margin: '0.75rem 0 0 0' }}>{t('total_line', { count: filled.length, total: formatGrams(total) })}</p>
+                    <p style={{ fontWeight: 600, margin: '0.75rem 0 0 0' }}>{t('total_line', { count: filled.length, total: formatWeight(total, unit) })}</p>
                 )}
 
                 <p style={{ fontWeight: 600, margin: '1.25rem 0 0.5rem 0' }}>{tp('complete_title')}</p>
@@ -215,8 +265,8 @@ function StoreBagsModal({ task, cooks, onClose, onSaved, t, tp }: {
     );
 }
 
-function BagListModal({ task, cooks, locale, onClose, onChanged, t, tp }: {
-    task: BagStorageTask; cooks: { id: string; name: string }[]; locale: 'es' | 'en';
+function BagListModal({ task, cooks, locale, unit, onClose, onChanged, t, tp }: {
+    task: BagStorageTask; cooks: { id: string; name: string }[]; locale: 'es' | 'en'; unit: WeightUnit;
     onClose: () => void; onChanged: () => Promise<void> | void; t: T; tp: T;
 }) {
     const [busy, setBusy] = useState<string | null>(null);
@@ -241,7 +291,7 @@ function BagListModal({ task, cooks, locale, onClose, onChanged, t, tp }: {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
                     <div>
                         <h3 style={{ margin: '0 0 0.25rem 0' }}>{task.name}</h3>
-                        <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('bags_count', { count: task.bags.length })} · {formatGrams(total)}</p>
+                        <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t('bags_count', { count: task.bags.length })} · {formatWeight(total, unit)}</p>
                     </div>
                     <button onClick={onClose} aria-label={tp('cancel')} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
                 </div>
@@ -267,7 +317,7 @@ function BagListModal({ task, cooks, locale, onClose, onChanged, t, tp }: {
                                 <div key={bag.id} style={{ border: `1px solid ${expired ? 'var(--danger)' : 'var(--border)'}`, borderRadius: '10px', padding: '0.6rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', opacity: busy === bag.id ? 0.5 : 1 }}>
                                     <div style={{ flex: '1 1 180px' }}>
                                         <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                            {t('bag_n', { n: i + 1 })} · {formatGrams(bag.weightG)}
+                                            {t('bag_n', { n: i + 1 })} · {formatWeight(bag.weightG, unit)}
                                             {bag.location === 'FREEZER' ? <Snowflake size={14} /> : <Refrigerator size={14} />}
                                         </div>
                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
