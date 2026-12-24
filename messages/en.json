@@ -149,6 +149,8 @@
     "modal_base_price_calculated": "Base price calculated at",
     "modal_per_unit": "per {unit}",
     "modal_portion": "portion",
+    "unit_size_label": "One unit holds (optional)",
+    "unit_size_hint": "Lets recipes use it by oz, ml or g. Stock is still counted in units.",
     "modal_admin_override_total": "Admin Override (Total Stock)",
     "modal_current_db_total": "Current DB Total:",
     "modal_packs": "Packs",
@@ -1846,6 +1848,8 @@
     "col_cost": "Cost",
     "add_group": "Add Another Block",
     "total_batch_cost": "Total Batch Cost",
+    "unit_size_label": "One unit holds (optional)",
+    "unit_size_hint": "Lets recipes use it by oz, ml or g. Stock is still counted in units.",
     "cost_per_unit": "Cost per {unit}",
     "save_recipe": "Save Recipe"
   },

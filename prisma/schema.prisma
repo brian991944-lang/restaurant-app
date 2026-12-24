@@ -89,6 +89,8 @@ model Ingredient {
   shelfLifeFreezerDays Int?                       // etiquetas: days it lasts in the freezer (null = default in @/lib/labels)
   batchSize      Float?                           // PREP counted in tandas: one tanda = batchSize batchUnit (Huancaína 2 L). null = not counted in tandas
   batchUnit      String?                          // unit of batchSize, e.g. "L"
+  unitSize       Float?                           // counted in Units, measured in recipes: one unit = unitSize unitSizeUnit (pesto container = 32 Fl Oz). null = units only
+  unitSizeUnit   String?                          // unit of unitSize, e.g. "Fl Oz"
   storesBags     Boolean @default(false)          // Guardar sobras: each save logs bags with their own weight (StoredBag), never one overwritten total
   updatedAt      DateTime  @default(now()) @updatedAt
 

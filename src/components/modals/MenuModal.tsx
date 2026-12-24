@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { getInventory } from '@/app/actions/inventory';
 import { getMenuCategories } from '@/app/actions/menu';
 import { fetchCloverMenuItems, fetchCloverModifiers, fetchCloverItemDetails } from '@/app/actions/clover';
-import { getConversionFactor, ALLOWED_METRICS } from '@/lib/conversion';
+import { recipeQtyToStockQty, recipeUnitChoices } from '@/lib/conversion';
 import { calculateRecipeCost, resolveIngredientCost } from '@/lib/calculations';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useLocale, useTranslations } from 'next-intl';
@@ -294,18 +294,15 @@ export default function MenuModal({ isOpen, onClose, onSave, initialData }: Menu
                                             <td style={{ padding: '0.5rem' }}>
                                                 {(() => {
                                                     const dbIng = ingredientsList.find(i => i.id === ing.ingredientId);
-                                                    const baseUnit = dbIng ? (dbIng.metric || 'Units') : 'Units';
-
-                                                    const options = baseUnit.toLowerCase() === 'units'
-                                                        ? [{ value: 'Units', label: tCommon('units') }]
-                                                        : ALLOWED_METRICS.filter(m => m.toLowerCase() !== 'units').map(m => ({ value: m, label: m }));
+                                                    const unitChoices = recipeUnitChoices(dbIng);
+                                                    const options = unitChoices.map(m => ({ value: m, label: m === 'Units' ? tCommon('units') : m }));
 
                                                     return (
                                                         <SearchableSelect
                                                             value={ing.unit}
                                                             onChange={val => handleIngredientChange(ing.id, 'unit', val)}
                                                             options={options}
-                                                            disabled={baseUnit.toLowerCase() === 'units'}
+                                                            disabled={unitChoices.length === 1}
                                                         />
                                                     );
                                                 })()}
@@ -315,21 +312,11 @@ export default function MenuModal({ isOpen, onClose, onSave, initialData }: Menu
                                                     const dbIng = ingredientsList.find(i => i.id === ing.ingredientId);
                                                     if (!dbIng) return '$0.00';
 
-                                                    const baseUnit = dbIng.metric || 'Units';
-                                                    let lineCost = 0;
-
-                                                    if (baseUnit.toLowerCase() === 'units' || ing.unit.toLowerCase() === 'units') {
-                                                        const unitCost = resolveIngredientCost(dbIng, ingredientsList);
-                                                        lineCost = unitCost * (parseFloat(ing.quantity) || 0);
-                                                    } else {
-                                                        const cFactor = getConversionFactor(baseUnit, ing.unit);
-                                                        if (cFactor) {
-                                                            const costPerTargetUnit = resolveIngredientCost(dbIng, ingredientsList) / cFactor;
-                                                            lineCost = costPerTargetUnit * (parseFloat(ing.quantity) || 0);
-                                                        } else {
-                                                            return <span style={{ color: 'var(--warning)', fontSize: '0.8rem' }}>{locale === 'es' ? 'Unidad Inválida' : 'Invalid Unit'}</span>;
-                                                        }
+                                                    const stockQty = recipeQtyToStockQty(parseFloat(ing.quantity) || 0, ing.unit, dbIng);
+                                                    if (stockQty == null) {
+                                                        return <span style={{ color: 'var(--warning)', fontSize: '0.8rem' }}>{locale === 'es' ? 'Unidad Inválida' : 'Invalid Unit'}</span>;
                                                     }
+                                                    const lineCost = resolveIngredientCost(dbIng, ingredientsList) * stockQty;
 
                                                     return `$${lineCost.toFixed(2)}`;
                                                 })()}
@@ -374,7 +361,7 @@ export default function MenuModal({ isOpen, onClose, onSave, initialData }: Menu
                                 {modifiers.map(mod => {
                                     const modCost = mod.ingredients.reduce((acc, ing) => {
                                         const dbIng = ingredientsList.find(i => i.id === ing.ingredientId);
-                                        return acc + (dbIng ? resolveIngredientCost(dbIng, ingredientsList) * (parseFloat(ing.quantity) || 0) : 0);
+                                        return acc + (dbIng ? resolveIngredientCost(dbIng, ingredientsList) * (recipeQtyToStockQty(parseFloat(ing.quantity) || 0, ing.unit, dbIng) ?? 0) : 0);
                                     }, 0);
 
                                     return (
@@ -444,18 +431,15 @@ export default function MenuModal({ isOpen, onClose, onSave, initialData }: Menu
                                                                     <td style={{ padding: '0.4rem' }}>
                                                                         {(() => {
                                                                             const dbIng = ingredientsList.find(i => i.id === ing.ingredientId);
-                                                                            const baseUnit = dbIng ? (dbIng.metric || 'Units') : 'Units';
-
-                                                                            const options = baseUnit.toLowerCase() === 'units'
-                                                                                ? [{ value: 'Units', label: tCommon('units') }]
-                                                                                : ALLOWED_METRICS.filter(m => m.toLowerCase() !== 'units').map(m => ({ value: m, label: m }));
+                                                                            const unitChoices = recipeUnitChoices(dbIng);
+                                                                            const options = unitChoices.map(m => ({ value: m, label: m === 'Units' ? tCommon('units') : m }));
 
                                                                             return (
                                                                                 <SearchableSelect
                                                                                     value={ing.unit || 'units'}
                                                                                     onChange={val => setModifiers(modifiers.map(m => m.id === mod.id ? { ...m, ingredients: m.ingredients.map(i => i.id === ing.id ? { ...i, unit: val } : i) } : m))}
                                                                                     options={options}
-                                                                                    disabled={baseUnit.toLowerCase() === 'units'}
+                                                                                    disabled={unitChoices.length === 1}
                                                                                 />
                                                                             );
                                                                         })()}
@@ -465,20 +449,11 @@ export default function MenuModal({ isOpen, onClose, onSave, initialData }: Menu
                                                                             const dbIng = ingredientsList.find(i => i.id === ing.ingredientId);
                                                                             if (!dbIng) return '$0.00';
 
-                                                                            const baseUnit = dbIng.metric || 'Units';
-                                                                            const ingUnit = ing.unit || 'units';
-                                                                            let lineCost = 0;
-
-                                                                            if (baseUnit.toLowerCase() === 'units' || ingUnit.toLowerCase() === 'units') {
-                                                                                lineCost = resolveIngredientCost(dbIng, ingredientsList) * (parseFloat(ing.quantity) || 0);
-                                                                            } else {
-                                                                                const cFactor = getConversionFactor(baseUnit, ingUnit);
-                                                                                if (cFactor) {
-                                                                                    lineCost = (resolveIngredientCost(dbIng, ingredientsList) / cFactor) * (parseFloat(ing.quantity) || 0);
-                                                                                } else {
-                                                                                    return <span style={{ color: 'var(--warning)', fontSize: '0.75rem' }}>{locale === 'es' ? 'Unidad Inválida' : 'Invalid Unit'}</span>;
-                                                                                }
+                                                                            const stockQty = recipeQtyToStockQty(parseFloat(ing.quantity) || 0, ing.unit || 'units', dbIng);
+                                                                            if (stockQty == null) {
+                                                                                return <span style={{ color: 'var(--warning)', fontSize: '0.75rem' }}>{locale === 'es' ? 'Unidad Inválida' : 'Invalid Unit'}</span>;
                                                                             }
+                                                                            const lineCost = resolveIngredientCost(dbIng, ingredientsList) * stockQty;
 
                                                                             return `$${lineCost.toFixed(2)}`;
                                                                         })()}

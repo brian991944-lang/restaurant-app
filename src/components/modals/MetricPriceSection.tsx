@@ -1,5 +1,7 @@
 import React from 'react';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import UnitSizeField from './UnitSizeField';
+import { isUnitsMetric } from '@/lib/conversion';
 
 interface MetricPriceSectionProps {
     currentType: string;
@@ -16,6 +18,10 @@ interface MetricPriceSectionProps {
     costPerPortionPreview: number;
     conversionError: string | null;
     initialData?: any;
+    unitSize?: string;
+    setUnitSize?: (val: string) => void;
+    unitSizeUnit?: string;
+    setUnitSizeUnit?: (val: string) => void;
 }
 
 export default function MetricPriceSection({
@@ -32,7 +38,11 @@ export default function MetricPriceSection({
     t,
     costPerPortionPreview,
     conversionError,
-    initialData
+    initialData,
+    unitSize,
+    setUnitSize,
+    unitSizeUnit,
+    setUnitSizeUnit
 }: MetricPriceSectionProps) {
 
     const isLinkedToRecipe = currentType === 'PROCESSED' && parentIngredient?.type === 'PREP_RECIPE';
@@ -65,6 +75,16 @@ export default function MetricPriceSection({
                         onChange={setSelectedMetric}
                         options={ALLOWED_METRICS.filter(m => (currentType === 'PROCESSED' && isPortioned) ? m.toLowerCase() === 'units' : true).map(m => ({ value: m, label: locale === 'es' && m === 'Units' ? 'Unidades' : m }))}
                         disabled={currentType === 'PROCESSED' && isPortioned}
+                    />
+                )}
+                {setUnitSize && setUnitSizeUnit && isUnitsMetric((currentType === 'PROCESSED' && isPortioned) ? 'Units' : displayMetric) && (
+                    <UnitSizeField
+                        size={unitSize || ''}
+                        unit={unitSizeUnit || 'Fl Oz'}
+                        onSize={setUnitSize}
+                        onUnit={setUnitSizeUnit}
+                        label={t('unit_size_label')}
+                        hint={t('unit_size_hint')}
                     />
                 )}
             </div>

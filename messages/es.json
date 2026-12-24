@@ -149,6 +149,8 @@
     "modal_base_price_calculated": "Precio base calculado en",
     "modal_per_unit": "por {unit}",
     "modal_portion": "porción",
+    "unit_size_label": "Una unidad contiene (opcional)",
+    "unit_size_hint": "Permite usarlo en recetas por oz, ml o g. El inventario se sigue contando en unidades.",
     "modal_admin_override_total": "Ajuste Admin (Stock Total)",
     "modal_current_db_total": "Total actual en BD:",
     "modal_packs": "Empaques",
@@ -1846,6 +1848,8 @@
     "col_cost": "Costo",
     "add_group": "Agregar Otro Componente",
     "total_batch_cost": "Costo Total de la Receta",
+    "unit_size_label": "Una unidad contiene (opcional)",
+    "unit_size_hint": "Permite usarlo en recetas por oz, ml o g. El inventario se sigue contando en unidades.",
     "cost_per_unit": "Costo por {unit}",
     "save_recipe": "Guardar Receta"
   },

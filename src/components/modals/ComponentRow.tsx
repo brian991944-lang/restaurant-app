@@ -3,7 +3,7 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
-import { ALLOWED_METRICS, getConversionFactor } from '@/lib/conversion';
+import { recipeQtyToStockQty, recipeUnitChoices } from '@/lib/conversion';
 
 import { useLocale } from 'next-intl';
 
@@ -11,25 +11,16 @@ export function ComponentRow({ comp, dbIngredients, updateComponent, removeCompo
     const locale = useLocale();
 
     const dbIng = dbIngredients.find((i: any) => i.id === comp.ingredientId);
-    const baseUnit = dbIng ? (dbIng.metric || 'Units') : 'Units';
 
     let lineCostStr = '$0.00';
     if (dbIng) {
-        let lineCost = 0;
-        if (baseUnit.toLowerCase() === 'units' || (comp.unit || '').toLowerCase() === 'units') {
-            lineCost = resolveCost(dbIng) * (parseFloat(comp.quantity) || 0);
-        } else {
-            const cFactor = getConversionFactor(baseUnit, comp.unit || 'Units');
-            if (cFactor) {
-                lineCost = (resolveCost(dbIng) / cFactor) * (parseFloat(comp.quantity) || 0);
-            }
-        }
+        const stockQty = recipeQtyToStockQty(parseFloat(comp.quantity) || 0, comp.unit, dbIng);
+        const lineCost = stockQty == null ? 0 : resolveCost(dbIng) * stockQty;
         lineCostStr = '$' + lineCost.toFixed(2);
     }
 
-    const metricOptions = baseUnit.toLowerCase() === 'units'
-        ? [{ value: 'Units', label: locale === 'es' ? 'Unidades' : 'Units' }]
-        : ALLOWED_METRICS.filter(m => m.toLowerCase() !== 'units').map(m => ({ value: m, label: m }));
+    const unitChoices = recipeUnitChoices(dbIng);
+    const metricOptions = unitChoices.map(m => ({ value: m, label: m === 'Units' ? (locale === 'es' ? 'Unidades' : 'Units') : m }));
 
     return (
         <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -58,7 +49,7 @@ export function ComponentRow({ comp, dbIngredients, updateComponent, removeCompo
                     value={comp.unit}
                     onChange={val => updateComponent(comp.id, 'unit', val)}
                     options={metricOptions}
-                    disabled={baseUnit.toLowerCase() === 'units'}
+                    disabled={unitChoices.length === 1}
                 />
             </td>
             <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 500, color: 'var(--text-primary)' }}>

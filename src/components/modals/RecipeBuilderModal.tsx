@@ -5,7 +5,8 @@ import { useTranslations, useLocale } from 'next-intl';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { savePrepRecipe } from '@/app/actions/inventory';
 import { ComponentRow } from './ComponentRow';
-import { getConversionFactor, ALLOWED_METRICS } from '@/lib/conversion';
+import { recipeQtyToStockQty, ALLOWED_METRICS, isUnitsMetric } from '@/lib/conversion';
+import UnitSizeField from './UnitSizeField';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 
 export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSave, dbIngredients }: any) {
@@ -17,6 +18,9 @@ export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSav
     const [components, setComponents] = useState<any[]>([]);
     const [recipeYield, setRecipeYield] = useState<number>(1);
     const [selectedMetric, setSelectedMetric] = useState<string>('L');
+    // Counted in Units, measured in recipes: one unit = unitSize unitSizeUnit. Empty = units only.
+    const [unitSize, setUnitSize] = useState('');
+    const [unitSizeUnit, setUnitSizeUnit] = useState<string>('Fl Oz');
 
     // LIVE COST STATES
     const [totalCalculatedCost, setTotalCalculatedCost] = useState<number>(0);
@@ -46,6 +50,8 @@ export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSav
                 setComponents([]);
             }
             setSelectedMetric(initialData?.metric || 'L');
+            setUnitSize(initialData?.unitSize ? String(initialData.unitSize) : '');
+            setUnitSizeUnit(initialData?.unitSizeUnit || 'Fl Oz');
         }
     }, [isOpen, initialData]);
 
@@ -57,17 +63,8 @@ export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSav
     const getComponentCost = (comp: any) => {
         const dbIng = dbIngredients.find((i: any) => i.id === comp.ingredientId);
         if (!dbIng) return 0;
-        const baseUnit = dbIng.metric || 'Units';
-        let lineCost = 0;
-        if (baseUnit.toLowerCase() === 'units' || (comp.unit || '').toLowerCase() === 'units') {
-            lineCost = resolveCost(dbIng) * (parseFloat(comp.quantity) || 0);
-        } else {
-            const cFactor = getConversionFactor(baseUnit, comp.unit || 'Units');
-            if (cFactor) {
-                lineCost = (resolveCost(dbIng) / cFactor) * (parseFloat(comp.quantity) || 0);
-            }
-        }
-        return lineCost;
+        const stockQty = recipeQtyToStockQty(parseFloat(comp.quantity) || 0, comp.unit, dbIng);
+        return stockQty == null ? 0 : resolveCost(dbIng) * stockQty;
     };
 
     // Calculate Reactively
@@ -130,6 +127,8 @@ export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSav
             categoryName: 'Prep Items', // Hardcoded fix to bypass database error for category creation!
             metric: formData.get('metric') as string,
             batchSize: parseFloat(formData.get('batchSize') as string) || 1,
+            unitSize: isUnitsMetric(formData.get('metric') as string) && parseFloat(unitSize) > 0 ? parseFloat(unitSize) : null,
+            unitSizeUnit: isUnitsMetric(formData.get('metric') as string) && parseFloat(unitSize) > 0 ? unitSizeUnit : null,
             currentPrice: currentPricePreview,
             autoTranslate: false,
             components: finalComponents
@@ -185,6 +184,17 @@ export default function RecipeBuilderModal({ isOpen, onClose, initialData, onSav
                             <input name="batchSize" type="number" step="0.01" min="0" className="input-field" placeholder="1" value={recipeYield} onChange={(e) => setRecipeYield(parseFloat(e.target.value) || 0)} required />
                         </div>
                     </div>
+
+                    {isUnitsMetric(selectedMetric) && (
+                        <UnitSizeField
+                            size={unitSize}
+                            unit={unitSizeUnit}
+                            onSize={setUnitSize}
+                            onUnit={setUnitSizeUnit}
+                            label={tr('unit_size_label')}
+                            hint={tr('unit_size_hint')}
+                        />
+                    )}
 
                     <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>

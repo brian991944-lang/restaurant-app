@@ -1,4 +1,4 @@
-import { getConversionFactor } from './conversion';
+import { recipeQtyToStockQty } from './conversion';
 
 export const resolveIngredientCost = (item: any, allIngredients: any[]): number => {
     if (!item) return 0;
@@ -23,18 +23,8 @@ export const calculateRecipeCost = (
     components.forEach((comp) => {
         const ing = comp.ingredient || allIngredients.find(dbI => dbI.id === comp.ingredientId);
         if (!ing) return;
-        const baseUnit = ing.metric || 'Units';
-        const reqUnit = comp.unit || 'Units';
-
-        let lineCost = 0;
-        if (baseUnit.toLowerCase() === 'units' || reqUnit.toLowerCase() === 'units') {
-            lineCost = resolveIngredientCost(ing, allIngredients) * parseFloat(comp.quantity.toString() || '0');
-        } else {
-            const cFactor = getConversionFactor(baseUnit, reqUnit);
-            if (cFactor) {
-                lineCost = (resolveIngredientCost(ing, allIngredients) / cFactor) * parseFloat(comp.quantity.toString() || '0');
-            }
-        }
+        const stockQty = recipeQtyToStockQty(parseFloat(comp.quantity.toString() || '0'), comp.unit, ing);
+        const lineCost = stockQty == null ? 0 : resolveIngredientCost(ing, allIngredients) * stockQty;
         totalCost += lineCost;
     });
     return totalCost;

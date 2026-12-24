@@ -16,7 +16,7 @@
 import prisma from '@/lib/prisma';
 import { PosSource, Prisma } from '@prisma/client';
 import { fetchToastOrders } from '@/lib/toast/client';
-import { getConversionFactor } from '@/lib/conversion';
+import { recipeQtyToStockQty, type UnitSized } from '@/lib/conversion';
 import { fallbackModifierKey, modifierMappingKey } from '@/lib/pos/toastMapping';
 import { isProteinModifier } from '@/lib/posNameMatch';
 import { dateColumn, fromToastBusinessDate, toastBusinessDateOf } from '@/lib/pos/toastBusinessDate';
@@ -52,15 +52,11 @@ export type ConsumptionReport = {
 
 type Want = { ingredientId: string; qty: number; sourceKind: 'ITEM' | 'MODIFIER'; menuItemModifierId: string | null };
 type Stock = { frozen: number; thawing: number };
-type IngredientInfo = { name: string; metric: string; allowNegativeStock: boolean; hasInventory: boolean };
+type IngredientInfo = { name: string; metric: string; unitSize: number | null; unitSizeUnit: string | null; allowNegativeStock: boolean; hasInventory: boolean };
 
 /** Recipe amount in the ingredient's stock unit — same rule as depleteInventoryForMenuItem. */
-function toStockUnits(qty: number, recipeUnit: string | null, metric: string | null): number | null {
-    const baseUnit = metric || 'Units';
-    const unit = recipeUnit || 'Units';
-    if (baseUnit.toLowerCase() === 'units' || unit.toLowerCase() === 'units') return qty;
-    const factor = getConversionFactor(baseUnit, unit);
-    return factor ? qty / factor : null;
+function toStockUnits(qty: number, recipeUnit: string | null, ing: UnitSized | null | undefined): number | null {
+    return recipeQtyToStockQty(qty, recipeUnit, ing);
 }
 
 /**
@@ -256,10 +252,10 @@ async function runOneDay(date: string, dryRun: boolean, moveStock: boolean, base
         ]);
         const ingredients = await prisma.ingredient.findMany({
             where: { id: { in: [...ingredientIds] } },
-            select: { id: true, name: true, metric: true, allowNegativeStock: true, inventory: { select: { frozenQty: true, thawingQty: true } } }
+            select: { id: true, name: true, metric: true, unitSize: true, unitSizeUnit: true, allowNegativeStock: true, inventory: { select: { frozenQty: true, thawingQty: true } } }
         });
         const info = new Map<string, IngredientInfo>(ingredients.map(i => [i.id, {
-            name: i.name, metric: i.metric || 'Units', allowNegativeStock: i.allowNegativeStock, hasInventory: !!i.inventory
+            name: i.name, metric: i.metric || 'Units', unitSize: i.unitSize, unitSizeUnit: i.unitSizeUnit, allowNegativeStock: i.allowNegativeStock, hasInventory: !!i.inventory
         }]));
         // Dry run: simulated stock, so clamps compound across lines like a real run.
         const simStock = new Map<string, Stock>(ingredients.filter(i => i.inventory).map(i => [i.id, { frozen: i.inventory!.frozenQty, thawing: i.inventory!.thawingQty }]));
@@ -281,14 +277,14 @@ async function runOneDay(date: string, dryRun: boolean, moveStock: boolean, base
             const wants: Want[] = [];
             for (const r of recipeBy.get(t.menuItemId ?? '') ?? []) {
                 const ing = info.get(r.ingredientId);
-                const q = toStockUnits(r.quantity, r.unit, ing?.metric ?? null);
+                const q = toStockUnits(r.quantity, r.unit, ing);
                 if (q == null) return `No se puede convertir ${r.unit} a ${ing?.metric} (${ing?.name ?? r.ingredientId}).`;
                 wants.push({ ingredientId: r.ingredientId, qty: q, sourceKind: 'ITEM', menuItemModifierId: null });
             }
             for (const m of t.modifiers) {
                 for (const r of modRecipeBy.get(m.menuItemModifierId) ?? []) {
                     const ing = info.get(r.ingredientId);
-                    const q = toStockUnits(r.quantity, r.unit, ing?.metric ?? null);
+                    const q = toStockUnits(r.quantity, r.unit, ing);
                     if (q == null) return `No se puede convertir ${r.unit} a ${ing?.metric} (${ing?.name ?? r.ingredientId}).`;
                     wants.push({ ingredientId: r.ingredientId, qty: q * m.qty, sourceKind: 'MODIFIER', menuItemModifierId: m.menuItemModifierId });
                 }

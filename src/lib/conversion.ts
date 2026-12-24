@@ -31,3 +31,41 @@ export const getConversionFactor = (parentUnit: string, childUnit: string): numb
 
     return null;
 };
+
+// ── Unit size ───────────────────────────────────────────────────────────────
+// An ingredient counted in Units (a 32 oz container of pesto) can say what one
+// unit holds: 1 unit = unitSize unitSizeUnit. It is still stocked and counted
+// in units; recipes may then ask for it by weight or volume.
+
+export type UnitSized = { metric?: string | null; unitSize?: number | null; unitSizeUnit?: string | null };
+
+export const isUnitsMetric = (unit: string | null | undefined): boolean =>
+    ['units', 'unidades'].includes((unit || 'units').toLowerCase().trim());
+
+export const hasUnitSize = (ing: UnitSized | null | undefined): boolean =>
+    !!ing && isUnitsMetric(ing.metric) && Number(ing.unitSize) > 0 && !!ing.unitSizeUnit && !isUnitsMetric(ing.unitSizeUnit);
+
+/**
+ * A recipe amount expressed in the ingredient's own stock unit (its metric).
+ * Multiply by the ingredient's unit cost for the line cost; deduct it from stock as is.
+ * null = the recipe unit cannot be converted.
+ */
+export const recipeQtyToStockQty = (qty: number, recipeUnit: string | null | undefined, ing: UnitSized | null | undefined): number | null => {
+    const baseUnit = ing?.metric || 'Units';
+    const unit = recipeUnit || 'Units';
+    if (isUnitsMetric(baseUnit) && !isUnitsMetric(unit) && hasUnitSize(ing)) {
+        const perUnit = getConversionFactor(ing!.unitSizeUnit as string, unit);
+        return perUnit ? qty / (Number(ing!.unitSize) * perUnit) : null;
+    }
+    if (baseUnit.toLowerCase() === 'units' || unit.toLowerCase() === 'units') return qty;
+    const factor = getConversionFactor(baseUnit, unit);
+    return factor ? qty / factor : null;
+};
+
+/** Units a recipe line may use for this ingredient. */
+export const recipeUnitChoices = (ing: UnitSized | null | undefined): string[] => {
+    const baseUnit = ing?.metric || 'Units';
+    const measured = ALLOWED_METRICS.filter(m => m.toLowerCase() !== 'units');
+    if (baseUnit.toLowerCase() !== 'units') return measured;
+    return hasUnitSize(ing) ? ['Units', ...measured] : ['Units'];
+};

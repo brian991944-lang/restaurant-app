@@ -8,6 +8,7 @@ import { getCategories, getProviders, getInventory } from '@/app/actions/invento
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useAdmin } from '@/components/AdminContext';
 import MetricPriceSection from './MetricPriceSection';
+import { isUnitsMetric } from '@/lib/conversion';
 
 const ALLOWED_METRICS = ['Kg', 'g', 'Lbs', 'Solid Oz', 'Fl Oz', 'ml', 'L', 'Units'];
 
@@ -78,6 +79,9 @@ export default function AddIngredientModal({ isOpen, onClose, onSave, initialDat
     const [portionMax, setPortionMax] = useState('');
     const [portionUnit, setPortionUnit] = useState<string>('g');
     const [selectedMetric, setSelectedMetric] = useState<string>('Units');
+    // Counted in Units, measured in recipes: one unit = unitSize unitSizeUnit. Empty = units only.
+    const [unitSize, setUnitSize] = useState('');
+    const [unitSizeUnit, setUnitSizeUnit] = useState<string>('Fl Oz');
     const [selectedParentId, setSelectedParentId] = useState<string>('');
     const [selectedCategory, setSelectedCategory] = useState<string>('');
     const [selectedProvider, setSelectedProvider] = useState<string>('');
@@ -256,6 +260,8 @@ export default function AddIngredientModal({ isOpen, onClose, onSave, initialDat
             } else {
                 setSelectedMetric('Units');
             }
+            setUnitSize(initialData?.unitSize ? String(initialData.unitSize) : '');
+            setUnitSizeUnit(initialData?.unitSizeUnit || 'Fl Oz');
             if (initialData?.type === 'PROCESSED' && initialData?.metric?.toLowerCase() === 'units') {
                 setIsPortioned(true);
             } else if (initialData) {
@@ -380,7 +386,12 @@ export default function AddIngredientModal({ isOpen, onClose, onSave, initialDat
             }
         };
 
+        const savedMetric = currentType === 'PREP_RECIPE' ? (initialData?.metric || selectedMetric) : (currentType === 'PROCESSED' && isPortioned ? 'Units' : selectedMetric);
+        const savedUnitSize = isUnitsMetric(savedMetric) && parseFloat(unitSize) > 0 ? parseFloat(unitSize) : null;
+
         onSave({
+            unitSize: savedUnitSize,
+            unitSizeUnit: savedUnitSize ? unitSizeUnit : null,
             name: nameInput,
             nameEs: nameEsInput,
             categoryName: formData.get('category') as string,
@@ -646,6 +657,10 @@ export default function AddIngredientModal({ isOpen, onClose, onSave, initialDat
                         costPerPortionPreview={costPerPortionPreview}
                         conversionError={conversionError}
                         initialData={initialData}
+                        unitSize={unitSize}
+                        setUnitSize={setUnitSize}
+                        unitSizeUnit={unitSizeUnit}
+                        setUnitSizeUnit={setUnitSizeUnit}
                     />
 
                     {itemType === 'ingredient' && (

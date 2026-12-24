@@ -2,7 +2,7 @@
 
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
-import { getConversionFactor } from '@/lib/conversion';
+import { recipeQtyToStockQty } from '@/lib/conversion';
 import { getBusinessDate, getScheduleWindowUtc, nyWallToUtc } from '@/lib/businessDay';
 import { revalidatePath } from 'next/cache';
 import { pushSalonItemToClover } from '@/app/actions/clover';
@@ -670,6 +670,8 @@ export async function addIngredient(data: any) {
                 isPacked: data.isPacked !== undefined ? data.isPacked : false,
                 unitsPerPack: data.unitsPerPack !== undefined ? parseFloat(data.unitsPerPack) : 1.0,
                 packUnit: data.packUnit || 'Units',
+                unitSize: Number(data.unitSize) > 0 ? Number(data.unitSize) : null,
+                unitSizeUnit: Number(data.unitSize) > 0 ? (data.unitSizeUnit || null) : null,
                 packsInBox: data.packsInBox !== undefined ? data.packsInBox : undefined,
                 totalBoxPrice: data.totalBoxPrice !== undefined ? data.totalBoxPrice : undefined,
                 currentPrice: data.currentPrice || 0,
@@ -786,6 +788,8 @@ export async function editIngredient(id: string, data: any) {
                 isPacked: data.isPacked !== undefined ? data.isPacked : undefined,
                 unitsPerPack: data.unitsPerPack !== undefined ? parseFloat(data.unitsPerPack) : undefined,
                 packUnit: data.packUnit !== undefined ? data.packUnit : undefined,
+                unitSize: data.unitSize !== undefined ? (Number(data.unitSize) > 0 ? Number(data.unitSize) : null) : undefined,
+                unitSizeUnit: data.unitSize !== undefined ? (Number(data.unitSize) > 0 ? (data.unitSizeUnit || null) : null) : undefined,
                 packsInBox: data.packsInBox !== undefined ? data.packsInBox : undefined,
                 totalBoxPrice: data.totalBoxPrice !== undefined ? data.totalBoxPrice : undefined,
                 currentPrice: data.currentPrice !== undefined ? data.currentPrice : undefined,
@@ -890,6 +894,10 @@ export async function savePrepRecipe(id: string | null, data: any) {
             yieldPercent: existing ? existing.yieldPercent : 100, // Preserve Waste %, defaults to 100% (0% waste)
             currentPrice: data.currentPrice || 0,
             ...(data.digitalRecipeId !== undefined ? { digitalRecipeId: data.digitalRecipeId } : {}),
+            ...(data.unitSize !== undefined ? {
+                unitSize: Number(data.unitSize) > 0 ? Number(data.unitSize) : null,
+                unitSizeUnit: Number(data.unitSize) > 0 ? (data.unitSizeUnit || null) : null,
+            } : {}),
         };
 
         if (id) {
@@ -1138,19 +1146,12 @@ export async function depleteInventoryForMenuItem(menuItemId: string, qtySold: n
 
             const baseUnit = dbIng.metric || 'Units';
             const recipeUnit = recipeIng.unit || 'Units';
-            let qtyToDeduct = 0;
-
-            if (baseUnit.toLowerCase() === 'units' || recipeUnit.toLowerCase() === 'units') {
-                qtyToDeduct = recipeIng.quantity * qtySold;
-            } else {
-                const cFactor = getConversionFactor(baseUnit, recipeUnit);
-                if (cFactor) {
-                    qtyToDeduct = (recipeIng.quantity / cFactor) * qtySold;
-                } else {
-                    console.error(`Cannot convert recipe unit ${recipeUnit} to inventory unit ${baseUnit}`);
-                    continue; // Skip or handle error
-                }
+            const stockQty = recipeQtyToStockQty(recipeIng.quantity, recipeUnit, dbIng);
+            if (stockQty == null) {
+                console.error(`Cannot convert recipe unit ${recipeUnit} to inventory unit ${baseUnit}`);
+                continue; // Skip or handle error
             }
+            const qtyToDeduct = stockQty * qtySold;
 
             const currentUnfrozen = dbIng.unfrozenQuantity || 0;
             let deductedUnfrozen = 0;
