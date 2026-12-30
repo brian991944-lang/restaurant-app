@@ -285,6 +285,10 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
     }
 }
 
+// A save whose answer never reached the tablet (wifi drop, app closed) can be sent
+// again by the cook. Inside this window an identical save counts once.
+const RETRY_WINDOW_MS = 3 * 60 * 1000;
+
 /**
  * Saves a completed prep task, logging the actual amount & creating a transaction
  */
@@ -301,135 +305,160 @@ export async function completePrepTask(
         const today = new Date();
         const businessDate = getBusinessDate(today);
 
-        let finalAssignmentId = assignmentId;
-
-        if (assignmentId) {
-            const assignment = await prisma.prepAssignment.findUnique({ where: { id: assignmentId } });
-            if (assignment?.completed) return { success: true }; // Prevent Duplicate Processing
-
-            // Preserve userId (assigned cook) — no longer overwritten at completion
-            await prisma.prepAssignment.update({
-                where: { id: assignmentId },
-                data: { portionsActual: actualAmount, completed: true, completedAt: today }
-            });
-
-            // Clean slate for re-completes, then write completion cooks to join table
-            await prisma.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId } });
-            await prisma.prepAssignmentCompletedBy.createMany({
-                data: userIds.map(uid => ({ assignmentId, userId: uid })),
-                skipDuplicates: true,
-            });
-        } else {
-            // Any Cook dummy marks the PrepAssignment as originally unassigned;
-            // real completing cooks go in the join table
-            const anyCook = await prisma.user.findFirst({ where: { email: 'anycook@system.local' } });
-            if (!anyCook) return { success: false, error: 'ANY_COOK_MISSING' };
-
-            const { start: startOfDay, end: endOfDay } = getScheduleWindowUtc(businessDate);
-
-            let schedule = await prisma.schedule.findFirst({
-                where: { date: { gte: startOfDay, lte: endOfDay } }
-            });
-            if (!schedule) {
-                schedule = await prisma.schedule.create({
-                    data: {
-                        date: getScheduleAnchorUtc(businessDate),
-                        createdBy: 'System (Auto-Complete)',
-                        assignedTo: 'MorningCrew'
-                    }
-                });
-            }
-
-            const newAssignment = await prisma.prepAssignment.create({
-                data: {
-                    scheduleId: schedule.id,
-                    userId: anyCook.id,
-                    ingredientId,
-                    portionsAssigned: 0,
-                    portionsActual: actualAmount,
-                    completed: true,
-                    completedAt: today
-                }
-            });
-            finalAssignmentId = newAssignment.id;
-
-            await prisma.prepAssignmentCompletedBy.createMany({
-                data: userIds.map(uid => ({ assignmentId: finalAssignmentId!, userId: uid })),
-                skipDuplicates: true,
-            });
-        }
-
-        // 2. Handle Base Ingredient Linking (Enlace a Ingrediente Base)
+        // Reads that change nothing stay outside the transaction.
         const taskIngredient = await prisma.ingredient.findUnique({
             where: { id: ingredientId },
             include: { category: true }
         });
 
-        // Limpieza Profunda is cleaning, not food: it never moves inventory.
-        const isDeepClean = isDeepCleanCategory(taskIngredient?.category?.nameEs) || isDeepCleanCategory(taskIngredient?.category?.name);
+        let anyCookId: string | null = null;
+        if (!assignmentId) {
+            // Any Cook dummy marks the PrepAssignment as originally unassigned;
+            // real completing cooks go in the join table
+            const anyCook = await prisma.user.findFirst({ where: { email: 'anycook@system.local' } });
+            if (!anyCook) return { success: false, error: 'ANY_COOK_MISSING' };
+            anyCookId = anyCook.id;
 
-        if (taskIngredient && taskIngredient.parentId && !isDeepClean) {
-            const taskName = (taskIngredient.name || '').toLowerCase();
-            const baseIngredientId = taskIngredient.parentId;
-
-            let inventory = await prisma.inventory.findUnique({
-                where: { ingredientId: baseIngredientId }
+            // Same item, same amount, saved moments ago: this is the cook retrying a save
+            // that went through but whose answer was lost. Don't count it twice.
+            const recent = await prisma.prepAssignment.findFirst({
+                where: {
+                    ingredientId,
+                    completed: true,
+                    portionsActual: actualAmount,
+                    completedAt: { gte: new Date(today.getTime() - RETRY_WINDOW_MS) },
+                },
+                select: { id: true },
             });
+            if (recent) return { success: true };
+        }
 
-            if (!inventory) {
-                inventory = await prisma.inventory.create({
-                    data: { ingredientId: baseIngredientId, frozenQty: 0, thawingQty: 0 }
+        // Everything below is one transaction: a save cut off halfway leaves nothing behind.
+        const outcome = await prisma.$transaction(async tx => {
+            let finalAssignmentId = assignmentId;
+
+            if (assignmentId) {
+                // Only an open task can be completed: a second tap or a retry finds it done and stops here.
+                const { count } = await tx.prepAssignment.updateMany({
+                    where: { id: assignmentId, completed: false },
+                    // Preserve userId (assigned cook) — no longer overwritten at completion
+                    data: { portionsActual: actualAmount, completed: true, completedAt: today }
+                });
+                if (count === 0) {
+                    const existing = await tx.prepAssignment.findUnique({ where: { id: assignmentId }, select: { completed: true } });
+                    return existing?.completed ? 'ALREADY_DONE' as const : 'NOT_FOUND' as const;
+                }
+
+                // Clean slate for re-completes, then write completion cooks to join table
+                await tx.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId } });
+                await tx.prepAssignmentCompletedBy.createMany({
+                    data: userIds.map(uid => ({ assignmentId, userId: uid })),
+                    skipDuplicates: true,
+                });
+            } else {
+                const { start: startOfDay, end: endOfDay } = getScheduleWindowUtc(businessDate);
+
+                let schedule = await tx.schedule.findFirst({
+                    where: { date: { gte: startOfDay, lte: endOfDay } }
+                });
+                if (!schedule) {
+                    schedule = await tx.schedule.create({
+                        data: {
+                            date: getScheduleAnchorUtc(businessDate),
+                            createdBy: 'System (Auto-Complete)',
+                            assignedTo: 'MorningCrew'
+                        }
+                    });
+                }
+
+                const newAssignment = await tx.prepAssignment.create({
+                    data: {
+                        scheduleId: schedule.id,
+                        userId: anyCookId!,
+                        ingredientId,
+                        portionsAssigned: 0,
+                        portionsActual: actualAmount,
+                        completed: true,
+                        completedAt: today
+                    }
+                });
+                finalAssignmentId = newAssignment.id;
+
+                await tx.prepAssignmentCompletedBy.createMany({
+                    data: userIds.map(uid => ({ assignmentId: finalAssignmentId!, userId: uid })),
+                    skipDuplicates: true,
                 });
             }
 
-            let frozenInc = actualAmount;
-            let thawingInc = 0;
+            // 2. Handle Base Ingredient Linking (Enlace a Ingrediente Base)
+            // Limpieza Profunda is cleaning, not food: it never moves inventory.
+            const isDeepClean = isDeepCleanCategory(taskIngredient?.category?.nameEs) || isDeepCleanCategory(taskIngredient?.category?.name);
 
-            const isDescongelar = taskName.includes('descongelar') ||
-                (taskIngredient.category && taskIngredient.category.name.toLowerCase().includes('descongelar'));
+            if (taskIngredient && taskIngredient.parentId && !isDeepClean) {
+                const taskName = (taskIngredient.name || '').toLowerCase();
+                const baseIngredientId = taskIngredient.parentId;
 
-            if (isDescongelar) {
-                // "Descongelar" -> Shifts from Frozen to Thawing. Total Stock (Frozen+Thawing) remains strictly identical.
-                frozenInc = -actualAmount;
-                thawingInc = actualAmount;
-            } else if (taskName.includes('congelar')) {
-                // "Congelar" -> only increments FrozenQty (Total)
-                thawingInc = 0;
-                if ((taskIngredient as any).subtractFromInventory) {
-                    frozenInc = -frozenInc;
+                let inventory = await tx.inventory.findUnique({
+                    where: { ingredientId: baseIngredientId }
+                });
+
+                if (!inventory) {
+                    inventory = await tx.inventory.create({
+                        data: { ingredientId: baseIngredientId, frozenQty: 0, thawingQty: 0 }
+                    });
                 }
-            } else {
-                // Standard Prep Processing Rule (e.g. Chopping)
-                if ((taskIngredient as any).subtractFromInventory) {
-                    frozenInc  = -frozenInc;
-                    thawingInc = -thawingInc;
+
+                let frozenInc = actualAmount;
+                let thawingInc = 0;
+
+                const isDescongelar = taskName.includes('descongelar') ||
+                    (taskIngredient.category && taskIngredient.category.name.toLowerCase().includes('descongelar'));
+
+                if (isDescongelar) {
+                    // "Descongelar" -> Shifts from Frozen to Thawing. Total Stock (Frozen+Thawing) remains strictly identical.
+                    frozenInc = -actualAmount;
+                    thawingInc = actualAmount;
+                } else if (taskName.includes('congelar')) {
+                    // "Congelar" -> only increments FrozenQty (Total)
+                    thawingInc = 0;
+                    if ((taskIngredient as any).subtractFromInventory) {
+                        frozenInc = -frozenInc;
+                    }
+                } else {
+                    // Standard Prep Processing Rule (e.g. Chopping)
+                    if ((taskIngredient as any).subtractFromInventory) {
+                        frozenInc  = -frozenInc;
+                        thawingInc = -thawingInc;
+                    }
                 }
+
+                const newFrozenQty     = Math.max(0, inventory.frozenQty  + frozenInc);
+                const cappedThawingQty = Math.max(0, inventory.thawingQty + thawingInc);
+
+                await tx.inventory.update({
+                    where: { id: inventory.id },
+                    data: { frozenQty: newFrozenQty, thawingQty: cappedThawingQty }
+                });
+
+                await tx.ingredient.update({
+                    where: { id: baseIngredientId },
+                    data: { unfrozenQuantity: cappedThawingQty }
+                });
+
+                await tx.inventoryTransaction.create({
+                    data: {
+                        ingredientId: baseIngredientId,
+                        type: 'PREP_COMPLETE',
+                        qty: actualAmount,
+                        note: note || `Prep task completed: ${taskIngredient.name}`
+                    }
+                });
             }
+            return 'SAVED' as const;
+        });
 
-            const newFrozenQty     = Math.max(0, inventory.frozenQty  + frozenInc);
-            const cappedThawingQty = Math.max(0, inventory.thawingQty + thawingInc);
-
-            await prisma.inventory.update({
-                where: { id: inventory.id },
-                data: { frozenQty: newFrozenQty, thawingQty: cappedThawingQty }
-            });
-
-            await prisma.ingredient.update({
-                where: { id: baseIngredientId },
-                data: { unfrozenQuantity: cappedThawingQty }
-            });
-
-            await prisma.inventoryTransaction.create({
-                data: {
-                    ingredientId: baseIngredientId,
-                    type: 'PREP_COMPLETE',
-                    qty: actualAmount,
-                    note: note || `Prep task completed: ${taskIngredient.name}`
-                }
-            });
-        }
-
-        return { success: true };
+        if (outcome === 'NOT_FOUND') return { success: false, error: 'NOT_FOUND' };
+        return { success: true }; // SAVED, or ALREADY_DONE (Prevent Duplicate Processing)
     } catch (error) {
         console.error('Failed to complete prep task:', error);
         return { success: false, error: 'Database error' };
@@ -445,20 +474,6 @@ export async function undoPrepTask(
     assignmentId?: string
 ) {
     try {
-        if (assignmentId) {
-            const assignment = await prisma.prepAssignment.findUnique({ where: { id: assignmentId } });
-            if (!assignment || !assignment.completed) return { success: true }; // Already undone
-
-            await prisma.prepAssignment.update({
-                where: { id: assignmentId },
-                data: {
-                    portionsActual: null,
-                    completed: false,
-                    completedAt: null
-                }
-            });
-        }
-
         const taskIngredient = await prisma.ingredient.findUnique({
             where: { id: ingredientId },
             include: { category: true }
@@ -466,59 +481,75 @@ export async function undoPrepTask(
 
         const isDeepCleanUndo = isDeepCleanCategory(taskIngredient?.category?.nameEs) || isDeepCleanCategory(taskIngredient?.category?.name);
 
-        if (taskIngredient && taskIngredient.parentId && !isDeepCleanUndo) {
-            const taskName = (taskIngredient.name || '').toLowerCase();
-            const baseIngredientId = taskIngredient.parentId;
-
-            let inventory = await prisma.inventory.findUnique({ where: { ingredientId: baseIngredientId } });
-
-            if (inventory) {
-                let frozenDec = actualAmount;
-                let thawingDec = 0;
-
-                const isDescongelar = taskName.includes('descongelar') ||
-                    (taskIngredient.category && taskIngredient.category.name.toLowerCase().includes('descongelar'));
-
-                if (isDescongelar) {
-                    // Reversing "Descongelar": adding back to frozen, subtracting from thawed perfectly
-                    frozenDec = -actualAmount; // Math: inventory.frozenQty - (-actualAmount) = adds to frozen
-                    thawingDec = actualAmount; // Math: inventory.thawingQty - actualAmount = subtracts from thawed
-                }
-
-                // Invert the decrement logic if 'subtractFromInventory' is true
-                if ((taskIngredient as any).subtractFromInventory && !isDescongelar) {
-                    frozenDec = -frozenDec;
-                    thawingDec = -thawingDec;
-                }
-
-                const newFrozenQty = Math.max(0, inventory.frozenQty - frozenDec);
-                const newThawingQty = Math.max(0, inventory.thawingQty - thawingDec);
-
-                await prisma.inventory.update({
-                    where: { id: inventory.id },
+        // One transaction: an undo cut off halfway leaves nothing behind.
+        await prisma.$transaction(async tx => {
+            if (assignmentId) {
+                // Only a completed task can be undone: a second tap or a retry finds it open and stops here.
+                const { count } = await tx.prepAssignment.updateMany({
+                    where: { id: assignmentId, completed: true },
                     data: {
-                        frozenQty: newFrozenQty,
-                        thawingQty: newThawingQty
+                        portionsActual: null,
+                        completed: false,
+                        completedAt: null
                     }
                 });
-
-                await prisma.ingredient.update({
-                    where: { id: baseIngredientId },
-                    data: {
-                        unfrozenQuantity: newThawingQty
-                    }
-                });
-
-                await prisma.inventoryTransaction.create({
-                    data: {
-                        ingredientId: baseIngredientId,
-                        type: 'UNDO_PREP',
-                        qty: -actualAmount,
-                        note: `Prep task undone: ${taskIngredient.name}`
-                    }
-                });
+                if (count === 0) return; // Already undone
             }
-        }
+
+            if (taskIngredient && taskIngredient.parentId && !isDeepCleanUndo) {
+                const taskName = (taskIngredient.name || '').toLowerCase();
+                const baseIngredientId = taskIngredient.parentId;
+
+                let inventory = await tx.inventory.findUnique({ where: { ingredientId: baseIngredientId } });
+
+                if (inventory) {
+                    let frozenDec = actualAmount;
+                    let thawingDec = 0;
+
+                    const isDescongelar = taskName.includes('descongelar') ||
+                        (taskIngredient.category && taskIngredient.category.name.toLowerCase().includes('descongelar'));
+
+                    if (isDescongelar) {
+                        // Reversing "Descongelar": adding back to frozen, subtracting from thawed perfectly
+                        frozenDec = -actualAmount; // Math: inventory.frozenQty - (-actualAmount) = adds to frozen
+                        thawingDec = actualAmount; // Math: inventory.thawingQty - actualAmount = subtracts from thawed
+                    }
+
+                    // Invert the decrement logic if 'subtractFromInventory' is true
+                    if ((taskIngredient as any).subtractFromInventory && !isDescongelar) {
+                        frozenDec = -frozenDec;
+                        thawingDec = -thawingDec;
+                    }
+
+                    const newFrozenQty = Math.max(0, inventory.frozenQty - frozenDec);
+                    const newThawingQty = Math.max(0, inventory.thawingQty - thawingDec);
+
+                    await tx.inventory.update({
+                        where: { id: inventory.id },
+                        data: {
+                            frozenQty: newFrozenQty,
+                            thawingQty: newThawingQty
+                        }
+                    });
+
+                    await tx.ingredient.update({
+                        where: { id: baseIngredientId },
+                        data: {
+                            unfrozenQuantity: newThawingQty
+                        }
+                    });
+
+                    await tx.inventoryTransaction.create({
+                        data: {
+                            ingredientId: baseIngredientId,
+                            type: 'UNDO_PREP',
+                            qty: -actualAmount,
+                            note: `Prep task undone: ${taskIngredient.name}`
+                        }
+                    });
+                }
+            }
+        });
         return { success: true };
     } catch (error) {
         console.error('Failed to undo prep task:', error);

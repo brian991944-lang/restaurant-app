@@ -54,7 +54,11 @@ export default function BagStorageStrip({ cooks, locale, openIngredientId, onOpe
     useEffect(() => { setUnitState(readUnit()); }, []);
     const setUnit = (u: WeightUnit) => { setUnitState(u); saveUnit(u); };
 
-    const load = useCallback(async () => setTasks(await getBagStorage()), []);
+    // A failed read (wifi drop) leaves the strip as it was instead of throwing.
+    const load = useCallback(async () => {
+        try { setTasks(await getBagStorage()); }
+        catch (e) { console.error('getBagStorage failed', e); }
+    }, []);
     useEffect(() => { load(); }, [load]);
 
     // Picked from the search box on Hoy.
@@ -165,10 +169,17 @@ function StoreBagsModal({ task, cooks, unit, onUnitChange, onClose, onSaved, t, 
         if (!canSave) return;
         setSaving(true);
         setError(null);
-        const res = await storeBags({ ingredientId: task.ingredientId, weightsG: filled.map(toG), location, userIds: selected });
-        setSaving(false);
-        if (res.success) onSaved(res.bags, res.cookNames);
-        else setError(t(`err_${res.code}`));
+        try {
+            // Pressing Guardar again after a lost answer is safe: the server hands back the same bags.
+            const res = await storeBags({ ingredientId: task.ingredientId, weightsG: filled.map(toG), location, userIds: selected });
+            if (res.success) onSaved(res.bags, res.cookNames);
+            else setError(t(`err_${res.code}`));
+        } catch (e) {
+            console.error('storeBags failed', e);
+            setError(tp('err_connection_retry'));
+        } finally {
+            setSaving(false);
+        }
     };
 
     const locButton = (value: BagLocation, Icon: typeof Snowflake, label: string) => {
@@ -279,9 +290,15 @@ function BagListModal({ task, cooks, locale, unit, onClose, onChanged, t, tp }: 
     const act = async (bag: StoredBagRow, kind: 'USED' | 'DISCARDED' | 'DELETE') => {
         setBusy(bag.id);
         setError(null);
-        const res = kind === 'DELETE' ? await deleteStoredBag(bag.id) : await closeStoredBag(bag.id, kind, byName || undefined);
-        if (!res.success) setError(t(`err_${res.code}`));
-        await onChanged();
+        try {
+            const res = kind === 'DELETE' ? await deleteStoredBag(bag.id) : await closeStoredBag(bag.id, kind, byName || undefined);
+            if (!res.success) setError(t(`err_${res.code}`));
+        } catch (e) {
+            console.error('bag change failed', e);
+            setError(tp('err_connection_retry'));
+        }
+        // Reload either way, so the list shows what the server really has.
+        try { await onChanged(); } catch (e) { console.error('bag list reload failed', e); }
         setBusy(null);
     };
 

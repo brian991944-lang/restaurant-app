@@ -9,6 +9,9 @@ import { getBusinessDate, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/l
 // list only when a cook marks it used or thrown out. The day's PrepAssignment
 // keeps the grams and the cooks, so it shows in Completados like any task.
 
+// A save whose answer never reached the tablet can be sent again; inside this window it counts once.
+const RETRY_WINDOW_MS = 3 * 60 * 1000;
+
 export type BagLocation = 'FRIDGE' | 'FREEZER';
 
 export interface StoredBagRow {
@@ -104,25 +107,49 @@ export async function storeBags(input: { ingredientId: string; weightsG: number[
         const businessDate = getBusinessDate(now);
         const { start, end } = getScheduleWindowUtc(businessDate);
 
+        // The cook pressed Guardar again after a save whose answer was lost: the same
+        // bags were stored moments ago, in one save. Hand those back instead of doubling them.
+        const roundG = (w: number) => Math.round(w * 10) / 10;
+        const recent = await prisma.storedBag.findMany({
+            where: { ingredientId: item.id, location, storedAt: { gte: new Date(now.getTime() - RETRY_WINDOW_MS) } },
+            orderBy: { storedAt: 'desc' },
+        });
+        if (recent.length > 0) {
+            const lastSave = recent.filter(b => b.storedAt.getTime() === recent[0].storedAt.getTime());
+            const key = (ws: number[]) => ws.map(roundG).sort((a, b) => a - b).join('|');
+            if (key(lastSave.map(b => b.weightG)) === key(weights)) {
+                return {
+                    success: true,
+                    cookNames,
+                    bags: lastSave.map(b => ({
+                        id: b.id, weightG: b.weightG, location: asLocation(b.location), storedAt: b.storedAt.toISOString(),
+                        storedByName: b.storedByName, storedToday: true,
+                    })),
+                };
+            }
+        }
+
+        // One transaction: a save cut off halfway leaves nothing behind.
+        const created = await prisma.$transaction(async tx => {
         // Today's task row for this item: add the grams to it, or open one.
-        let assignment = await prisma.prepAssignment.findFirst({
+        let assignment = await tx.prepAssignment.findFirst({
             where: { ingredientId: item.id, schedule: { date: { gte: start, lte: end } } },
             orderBy: { completedAt: 'desc' },
         });
         if (assignment) {
-            assignment = await prisma.prepAssignment.update({
+            assignment = await tx.prepAssignment.update({
                 where: { id: assignment.id },
                 data: { portionsActual: (assignment.portionsActual ?? 0) + totalG, completed: true, completedAt: now },
             });
         } else {
-            let schedule = await prisma.schedule.findFirst({ where: { date: { gte: start, lte: end } } });
+            let schedule = await tx.schedule.findFirst({ where: { date: { gte: start, lte: end } } });
             if (!schedule) {
-                schedule = await prisma.schedule.create({
+                schedule = await tx.schedule.create({
                     data: { date: getScheduleAnchorUtc(businessDate), createdBy: 'System (Guardar sobras)', assignedTo: 'MorningCrew' },
                 });
             }
-            const anyCook = await prisma.user.findFirst({ where: { email: 'anycook@system.local' }, select: { id: true } });
-            assignment = await prisma.prepAssignment.create({
+            const anyCook = await tx.user.findFirst({ where: { email: 'anycook@system.local' }, select: { id: true } });
+            assignment = await tx.prepAssignment.create({
                 data: {
                     scheduleId: schedule.id,
                     userId: anyCook?.id ?? users[0].id,
@@ -134,16 +161,17 @@ export async function storeBags(input: { ingredientId: string; weightsG: number[
                 },
             });
         }
-        await prisma.prepAssignmentCompletedBy.createMany({
+        await tx.prepAssignmentCompletedBy.createMany({
             data: users.map(u => ({ assignmentId: assignment!.id, userId: u.id })),
             skipDuplicates: true,
         });
 
-        const created = await prisma.storedBag.createManyAndReturn({
+        return tx.storedBag.createManyAndReturn({
             data: weights.map(w => ({
-                ingredientId: item.id, weightG: Math.round(w * 10) / 10, location,
+                ingredientId: item.id, weightG: roundG(w), location,
                 assignmentId: assignment!.id, storedByName: cookNames || null, storedAt: now,
             })),
+        });
         });
 
         return {
@@ -186,20 +214,22 @@ export async function deleteStoredBag(bagId: string): Promise<{ success: true } 
         const { start } = getScheduleWindowUtc(getBusinessDate(new Date()));
         if (bag.storedAt < start) return { success: false, code: 'NOT_TODAY' };
 
-        await prisma.storedBag.delete({ where: { id: bag.id } });
-        if (bag.assignmentId) {
-            const left = await prisma.storedBag.count({ where: { assignmentId: bag.assignmentId } });
-            const assignment = await prisma.prepAssignment.findUnique({ where: { id: bag.assignmentId } });
+        // One transaction: the bag and its grams on the task go together or not at all.
+        await prisma.$transaction(async tx => {
+            const { count } = await tx.storedBag.deleteMany({ where: { id: bag.id, status: 'STORED' } });
+            if (count === 0 || !bag.assignmentId) return; // already removed by an earlier tap
+            const left = await tx.storedBag.count({ where: { assignmentId: bag.assignmentId } });
+            const assignment = await tx.prepAssignment.findUnique({ where: { id: bag.assignmentId } });
             if (assignment && left === 0 && assignment.portionsAssigned === 0) {
-                await prisma.prepAssignment.delete({ where: { id: assignment.id } }); // its cooks go with it (cascade)
+                await tx.prepAssignment.delete({ where: { id: assignment.id } }); // its cooks go with it (cascade)
             } else if (assignment) {
                 const grams = Math.max(0, Math.round(((assignment.portionsActual ?? 0) - bag.weightG) * 10) / 10);
-                await prisma.prepAssignment.update({
+                await tx.prepAssignment.update({
                     where: { id: assignment.id },
                     data: left === 0 ? { portionsActual: null, completed: false, completedAt: null } : { portionsActual: grams },
                 });
             }
-        }
+        });
         return { success: true };
     } catch (e) {
         console.error('deleteStoredBag failed:', e instanceof Error ? e.message : e);

@@ -89,14 +89,33 @@ export default function PrepSchedulePage() {
     const [amountWarnings, setAmountWarnings] = useState<Set<string>>(new Set());
     const [assignedCooks, setAssignedCooks] = useState<Record<string, string>>({}); // kept: read by handleCompleteTask (flagged unused)
     const [completing, setCompleting] = useState<string | null>(null);
-    // A save that throws (wifi drop, staff code timed out -> 401) must never leave the row frozen.
+    const [loadFailed, setLoadFailed] = useState(false);
+    // A save or load that throws (wifi drop, the app left open across an update, the staff
+    // code timed out -> 401) must never leave a row or button stuck. Every busy flag goes
+    // back, the list reloads so it shows what the server really saved (a save that went
+    // through shows as done, so the cook doesn't log it twice), and the cook is told.
+    const recoverFromFailure = (err: unknown) => {
+        console.error('prep-schedule action failed', err);
+        setCompleting(null);
+        setSavingNight(false);
+        setQuickAdding(false);
+        setIsLoading(false);
+        alert(t('PrepSchedule.err_connection'));
+        void loadDataForTab(activeTab);
+    };
     const safeCall = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
         try {
             return await fn();
         } catch (err) {
-            console.error('prep-schedule save failed', err);
-            alert(t('PrepSchedule.err_connection'));
+            recoverFromFailure(err);
             return null;
+        }
+    };
+    const guarded = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) => async (...args: A): Promise<void> => {
+        try {
+            await fn(...args);
+        } catch (err) {
+            recoverFromFailure(err);
         }
     };
     const [dayView, setDayView] = useState<'hoy' | 'manana'>('hoy');
@@ -192,7 +211,7 @@ export default function PrepSchedulePage() {
     const [manualAmount, setManualAmount] = useState('');
     const [manualUrgent, setManualUrgent] = useState(false);
 
-    const handleAddManualTask = async () => {
+    const handleAddManualTask = guarded(async () => {
         if (!manualTask) return;
         setIsLoading(true);
         await createManualPrepAssignment(manualTask, morningDate, manualUrgent, parseFloat(manualAmount || '0'));
@@ -201,7 +220,7 @@ export default function PrepSchedulePage() {
         setManualAmount('');
         setManualUrgent(false);
         setIsLoading(false);
-    };
+    });
 
     // Quick add on the Hoy list: a cook did something that was not planned.
     // It joins today's list and is completed like any other task.
@@ -211,7 +230,7 @@ export default function PrepSchedulePage() {
     const [openBagFor, setOpenBagFor] = useState<string | null>(null);
     const [quickAdding, setQuickAdding] = useState(false);
 
-    const handleQuickAddTask = async (ingredientId: string) => {
+    const handleQuickAddTask = guarded(async (ingredientId: string) => {
         if (quickAdding) return;
         setQuickAdding(true);
         const res = await createManualPrepAssignment(ingredientId, new Date(), false, 0, cookFilter || undefined);
@@ -223,7 +242,7 @@ export default function PrepSchedulePage() {
             alert(t('PrepSchedule.quick_add_failed'));
         }
         setQuickAdding(false);
-    };
+    });
 
     const [showRecurringForm, setShowRecurringForm] = useState(false);
     const [newRecurringTask, setNewRecurringTask] = useState('');
@@ -231,7 +250,7 @@ export default function PrepSchedulePage() {
     const [newRecurringDay, setNewRecurringDay] = useState('0');
     const [newRecurringAmount, setNewRecurringAmount] = useState('');
 
-    const handleCreateRecurringRule = async () => {
+    const handleCreateRecurringRule = guarded(async () => {
         if (!newRecurringTask || !newRecurringAmount || !newRecurringBase) return;
         setIsLoading(true);
         await createRecurringRule(newRecurringTask, parseInt(newRecurringDay), parseFloat(newRecurringAmount), newRecurringBase);
@@ -241,15 +260,15 @@ export default function PrepSchedulePage() {
         setNewRecurringBase('');
         setNewRecurringAmount('');
         setIsLoading(false);
-    };
+    });
 
-    const handleRemoveRecurringRule = async (id: string) => {
+    const handleRemoveRecurringRule = guarded(async (id: string) => {
         if (!confirm(t('PrepSchedule.confirm_delete_recurring_rule'))) return;
         setIsLoading(true);
         await deleteRecurringRule(id);
         setRecurringRules(await getRecurringRules());
         setIsLoading(false);
-    };
+    });
 
     // What the server already has for the target day, per task.
     const serverAssignEntry = (ingredientId: string): AssignDraftEntry => {
@@ -306,84 +325,92 @@ export default function PrepSchedulePage() {
     }, [targetAssignDate]);
 
     const loadDataForTab = async (tab: 'morning' | 'night' | 'recurring' | 'airtight' | 'completed' | 'team' | 'defrosting' | 'thawschedule' | 'deepclean') => {
-        const viewKey = tab === 'night' ? `night:${targetAssignDate}` : tab;
-        // First visit shows the loading message; later visits keep the current
-        // rows visible while fresh data loads in the background.
-        if (!loadedViews.current.has(viewKey)) setIsLoading(true);
-        if (tab === 'thawschedule') {
-            // WeeklyThawScheduleGrid loads its own data on mount.
-            setIsLoading(false);
-            return;
-        }
-        if (prepUsers.length === 0) {
-            const users = await getPrepUsers();
-            if (users.length === 0) {
-                // If there are no users at all, let's create a dummy one for the UI demonstration
-                setPrepUsers([{ id: 'demo-cook-1', name: 'Chef Gordon' }, { id: 'demo-cook-2', name: 'Line Cook Maria' }]);
-            } else {
-                setPrepUsers(users);
+        try {
+            const viewKey = tab === 'night' ? `night:${targetAssignDate}` : tab;
+            // First visit shows the loading message; later visits keep the current
+            // rows visible while fresh data loads in the background.
+            if (!loadedViews.current.has(viewKey)) setIsLoading(true);
+            if (tab === 'thawschedule') {
+                // WeeklyThawScheduleGrid loads its own data on mount.
+                setIsLoading(false);
+                return;
             }
-        }
-        if (tab === 'morning') {
-            const todayDate = new Date();
-            const tmwDate = new Date();
-            tmwDate.setDate(tmwDate.getDate() + 1);
-
-            const [todayData, tomorrowData, items, recipes] = await Promise.all([
-                getDailyPrepTasks(todayDate),
-                getDailyPrepTasks(tmwDate),
-                getPrepTaskItems(),
-                getDigitalRecipes()
-            ]);
-            setMorningTasks(todayData);
-            setTomorrowTasks(tomorrowData);
-            setAssignedCooks({});
-            setAmountWarnings(new Set());
-            setPrepItems(items);
-            setDigitalRecipes(recipes);
-        } else if (tab === 'night') {
-            const tzDate = new Date(`${targetAssignDate}T12:00:00Z`);
-            const [assignments, members, tasks] = await Promise.all([getAssignmentsForDate(tzDate), getTeamMembers(), getPrepTaskItems()]);
-            setNightAssignments(assignments);
-            setTeamMembers(members);
-            setPrepItems(tasks);
-        } else if (tab === 'recurring') {
-            const [rules, bases] = await Promise.all([getAirTightRules(), getBaseIngredients()]);
-            setAirTightRules(rules);
-            setBaseIngredients(bases);
-        } else if (tab === 'completed') {
-            const data = await getCompletedPrepLogs();
-            setCompletedLogs(data);
-        } else if (tab === 'team') {
-            const [members, tasks, cats, bases, recipes] = await Promise.all([getTeamMembers(), getPrepTaskItems(), getCategories(), getBaseIngredients(), getDigitalRecipes()]);
-            setTeamMembers(members);
-            setPrepItems(tasks);
-            setCategories(cats);
-            setBaseIngredients(bases);
-            setDigitalRecipes(recipes);
-        } else if (tab === 'defrosting') {
-            try {
-                const [thawable, members, logs, rules] = await Promise.all([
-                    getThawableIngredients(),
-                    getTeamMembers(),
-                    getCompletedPrepLogs(),
-                    getRecurringRules()
+            if (prepUsers.length === 0) {
+                const users = await getPrepUsers();
+                if (users.length === 0) {
+                    // If there are no users at all, let's create a dummy one for the UI demonstration
+                    setPrepUsers([{ id: 'demo-cook-1', name: 'Chef Gordon' }, { id: 'demo-cook-2', name: 'Line Cook Maria' }]);
+                } else {
+                    setPrepUsers(users);
+                }
+            }
+            if (tab === 'morning') {
+                const todayDate = new Date();
+                const tmwDate = new Date();
+                tmwDate.setDate(tmwDate.getDate() + 1);
+    
+                const [todayData, tomorrowData, items, recipes] = await Promise.all([
+                    getDailyPrepTasks(todayDate),
+                    getDailyPrepTasks(tmwDate),
+                    getPrepTaskItems(),
+                    getDigitalRecipes()
                 ]);
-                setDefrostTasks(thawable);
+                setMorningTasks(todayData);
+                setTomorrowTasks(tomorrowData);
+                setAssignedCooks({});
+                setAmountWarnings(new Set());
+                setPrepItems(items);
+                setDigitalRecipes(recipes);
+            } else if (tab === 'night') {
+                const tzDate = new Date(`${targetAssignDate}T12:00:00Z`);
+                const [assignments, members, tasks] = await Promise.all([getAssignmentsForDate(tzDate), getTeamMembers(), getPrepTaskItems()]);
+                setNightAssignments(assignments);
                 setTeamMembers(members);
-                setCompletedLogs(logs);
-                setRecurringRules(rules);
-            } catch (err) {
-                console.error("Tab data loading failed:", err);
-                alert(t('PrepSchedule.alert_defrost_load_failed'));
+                setPrepItems(tasks);
+            } else if (tab === 'recurring') {
+                const [rules, bases] = await Promise.all([getAirTightRules(), getBaseIngredients()]);
+                setAirTightRules(rules);
+                setBaseIngredients(bases);
+            } else if (tab === 'completed') {
+                const data = await getCompletedPrepLogs();
+                setCompletedLogs(data);
+            } else if (tab === 'team') {
+                const [members, tasks, cats, bases, recipes] = await Promise.all([getTeamMembers(), getPrepTaskItems(), getCategories(), getBaseIngredients(), getDigitalRecipes()]);
+                setTeamMembers(members);
+                setPrepItems(tasks);
+                setCategories(cats);
+                setBaseIngredients(bases);
+                setDigitalRecipes(recipes);
+            } else if (tab === 'defrosting') {
+                try {
+                    const [thawable, members, logs, rules] = await Promise.all([
+                        getThawableIngredients(),
+                        getTeamMembers(),
+                        getCompletedPrepLogs(),
+                        getRecurringRules()
+                    ]);
+                    setDefrostTasks(thawable);
+                    setTeamMembers(members);
+                    setCompletedLogs(logs);
+                    setRecurringRules(rules);
+                } catch (err) {
+                    console.error("Tab data loading failed:", err);
+                    alert(t('PrepSchedule.alert_defrost_load_failed'));
+                }
+            } else if (tab === 'airtight') {
+                const [rules, tasks] = await Promise.all([getAirTightRules(), getPrepTaskItems()]);
+                setAirTightRules(rules);
+                setPrepItems(tasks);
             }
-        } else if (tab === 'airtight') {
-            const [rules, tasks] = await Promise.all([getAirTightRules(), getPrepTaskItems()]);
-            setAirTightRules(rules);
-            setPrepItems(tasks);
+            loadedViews.current.add(viewKey);
+            setIsLoading(false);
+            setLoadFailed(false);
+        } catch (err) {
+            // Wifi drop or an app left open across an update: say so instead of an endless "Cargando".
+            console.error('prep-schedule load failed', err);
+            setLoadFailed(true);
+            setIsLoading(false);
         }
-        loadedViews.current.add(viewKey);
-        setIsLoading(false);
     };
 
     useEffect(() => {
@@ -397,7 +424,7 @@ export default function PrepSchedulePage() {
         }
     };
 
-    const handleCompleteTask = async (task: PrepTask) => {
+    const handleCompleteTask = guarded(async (task: PrepTask) => {
         if (task.completed) return;
         let actual = parseFloat(actuals[task.ingredientId]);
         if (isNaN(actual)) {
@@ -420,9 +447,9 @@ export default function PrepSchedulePage() {
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: actual, completedBy: cookName } : t));
         }
         setCompleting(null);
-    };
+    });
 
-    const handleConfirmDeleteComplete = async () => {
+    const handleConfirmDeleteComplete = guarded(async () => {
         if (!deleteTaskCandidate || !deleteTaskReason) return;
         const task = deleteTaskCandidate;
 
@@ -465,9 +492,9 @@ export default function PrepSchedulePage() {
         setDeleteTaskReason(null);
         setDeleteTaskCook('');
         setCompleting(null);
-    };
+    });
 
-    const handleConfirmComplete = async () => {
+    const handleConfirmComplete = guarded(async () => {
         if (!completeCandidate || completionCooks.length === 0) return;
         const task = completeCandidate;
         const selectedCooks = [...completionCooks];
@@ -498,9 +525,9 @@ export default function PrepSchedulePage() {
             alert(t('PrepSchedule.err_update_task'));
         }
         setCompleting(null);
-    };
+    });
 
-    const handleUndoTask = async (task: PrepTask) => {
+    const handleUndoTask = guarded(async (task: PrepTask) => {
         if (!task.completed) return;
         setCompleting(task.ingredientId);
         const actual = task.actualAmount || 0;
@@ -522,7 +549,7 @@ export default function PrepSchedulePage() {
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
         }
         setCompleting(null);
-    };
+    });
 
     // Limpieza Profunda lives only in its own tab.
     const filteredMorningTasks = morningTasks.filter(t => {
@@ -915,7 +942,7 @@ export default function PrepSchedulePage() {
         );
     };
 
-    const handleSaveNightShift = async () => {
+    const handleSaveNightShift = guarded(async () => {
         // Confirm step: the crew must see and accept the target day.
         const targetLabel = formatAssignTarget(targetAssignDate);
         const selectedCount = Object.keys(nightDrafts).filter(id => nightDrafts[id].selected).length;
@@ -964,7 +991,7 @@ export default function PrepSchedulePage() {
         } else {
             alert(t('PrepSchedule.alert_save_error', { error: res.error ?? '' }));
         }
-    };
+    });
 
     // Every change is also kept on this tablet until it is sent or the day resets.
     const keepNightDraft = (id: string, entry: AssignDraftEntry) => {
@@ -1164,7 +1191,7 @@ export default function PrepSchedulePage() {
         // Filter out completed tasks from today (operational business day, 5 AM NY cutover)
         const todayStr = getBusinessDate();
 
-        const handleCompleteDefrost = async (ing: any) => {
+        const handleCompleteDefrost = guarded(async (ing: any) => {
             const qtyStr = defrostQuantities[ing.id];
             const userId = globalDefrostCook;
             if (!qtyStr || !userId) {
@@ -1192,9 +1219,9 @@ export default function PrepSchedulePage() {
                 alert(t('PrepSchedule.err_complete_task'));
             }
             setCompleting(null);
-        };
+        });
 
-        const handleUndoDefrost = async (ing: any, logs: any[]) => {
+        const handleUndoDefrost = guarded(async (ing: any, logs: any[]) => {
             if (!confirm(t('PrepSchedule.confirm_undo_defrost'))) return;
             setCompleting(ing.id);
 
@@ -1215,7 +1242,7 @@ export default function PrepSchedulePage() {
                 alert(t('PrepSchedule.err_undo_task'));
             }
             setCompleting(null);
-        };
+        });
 
         let pendingCount = 0;
         let completedCount = 0;
@@ -1593,16 +1620,16 @@ export default function PrepSchedulePage() {
         );
     };
 
-    const handleAddTeamMember = async () => {
+    const handleAddTeamMember = guarded(async () => {
         const name = prompt(t('PrepSchedule.prompt_worker_name'));
         if (!name) return;
         setIsLoading(true);
         await addTeamMember(name);
         setTeamMembers(await getTeamMembers());
         setIsLoading(false);
-    };
+    });
 
-    const handleRemoveTeamMember = async (id: string, name: string) => {
+    const handleRemoveTeamMember = guarded(async (id: string, name: string) => {
         if (!confirm(locale === 'es'
             ? `¿Archivar al cocinero "${name}"? Ya no aparecerá en listas activas pero su historial se conservará.`
             : `Archive cook "${name}"? They will no longer appear in active lists but their history will be preserved.`
@@ -1615,7 +1642,7 @@ export default function PrepSchedulePage() {
             setTeamMembers(await getTeamMembers());
         }
         setIsLoading(false);
-    };
+    });
 
     const [newTaskName, setNewTaskName] = useState('');
     const [newTaskCatId, setNewTaskCatId] = useState('');
@@ -1638,7 +1665,7 @@ export default function PrepSchedulePage() {
     const [editTaskRecipeId, setEditTaskRecipeId] = useState('');
     const [editTaskHervido, setEditTaskHervido] = useState(false);
 
-    const handleAddPrepTask = async () => {
+    const handleAddPrepTask = guarded(async () => {
         if (!newTaskName) return alert(t('PrepSchedule.err_enter_task_name'));
         if (!newTaskCatId) return alert(t('PrepSchedule.err_select_category'));
         setIsLoading(true);
@@ -1653,7 +1680,7 @@ export default function PrepSchedulePage() {
         setNewTaskHervido(false);
         setShowAddTaskModal(false);
         setIsLoading(false);
-    };
+    });
 
     const handleOpenEditTask = (task: any) => {
         setEditingTask(task);
@@ -1667,7 +1694,7 @@ export default function PrepSchedulePage() {
         setShowEditTaskModal(true);
     };
 
-    const handleSaveEditTask = async () => {
+    const handleSaveEditTask = guarded(async () => {
         if (!editTaskName) return alert(t('PrepSchedule.err_enter_task_name'));
         if (!editTaskCatId) return alert(t('PrepSchedule.err_select_category'));
         setIsLoading(true);
@@ -1676,16 +1703,16 @@ export default function PrepSchedulePage() {
         setShowEditTaskModal(false);
         setEditingTask(null);
         setIsLoading(false);
-    };
+    });
 
-    const handleRemovePrepTask = async (id: string, uses: number) => {
+    const handleRemovePrepTask = guarded(async (id: string, uses: number) => {
         if (uses > 0) return alert(t('PrepSchedule.err_task_in_use'));
         if (!confirm(t('PrepSchedule.confirm_delete_task'))) return;
         setIsLoading(true);
         await removePrepTaskItem(id);
         setPrepItems(await getPrepTaskItems());
         setIsLoading(false);
-    };
+    });
 
     const renderTeamAndTasks = () => {
         const query = taskSearchQuery.toLowerCase().trim();
@@ -1825,7 +1852,7 @@ export default function PrepSchedulePage() {
             return true;
         };
 
-        const handleSave = async () => {
+        const handleSave = guarded(async () => {
             const parsedAmount = parseFloat(fixedAmount);
             const parsedTrigger = parseFloat(triggerThreshold);
             await createOrUpdatePrepRule({
@@ -1840,7 +1867,7 @@ export default function PrepSchedulePage() {
                 triggerThreshold: isNaN(parsedTrigger) ? null : parsedTrigger
             });
             loadDataForTab('airtight');
-        };
+        });
 
         // If item has a parent, use the parent's inventory total stock. Otherwise, use the item's total stock if it's a base ingredient itself.
         const activeInventory = item.parent ? item.parent.inventory : item.inventory;
@@ -1931,7 +1958,7 @@ export default function PrepSchedulePage() {
         });
 
         // Helper to quickly apply rule setting to all inside category
-        const handleCategoryApplyAll = async (catName: string, categoryId: string) => {
+        const handleCategoryApplyAll = guarded(async (catName: string, categoryId: string) => {
             if (!confirm(t('PrepSchedule.confirm_apply_category', { category: catName }))) return;
             const res = await applyRulesToCategory(categoryId, {
                 activeDays: [0, 1, 2, 3, 4, 5, 6],
@@ -1942,7 +1969,7 @@ export default function PrepSchedulePage() {
             if (res.success) {
                 loadDataForTab('airtight');
             }
-        };
+        });
 
         return (
             <MatrixErrorBoundary>
@@ -2037,6 +2064,12 @@ export default function PrepSchedulePage() {
 
             {/* Main Tabs Container */}
             <div className="glass-panel" style={{ padding: '0' }}>
+                {loadFailed && (
+                    <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.9rem 1.2rem', background: 'rgba(239,68,68,0.12)', borderBottom: '1px solid rgba(239,68,68,0.35)', color: 'var(--text-primary)' }}>
+                        <span>{t('PrepSchedule.err_load_list')}</span>
+                        <button onClick={() => loadDataForTab(activeTab)} className="btn-primary" style={{ padding: '0.5rem 1rem', whiteSpace: 'nowrap' }}>{t('PrepSchedule.retry_btn')}</button>
+                    </div>
+                )}
 
                 {/* Tab Controls */}
                 <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', background: 'rgba(0,0,0,0.1)' }}>

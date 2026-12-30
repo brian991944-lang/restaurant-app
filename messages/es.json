@@ -305,7 +305,10 @@
     "err_select_cook": "Por favor selecciona al menos un cocinero que completó esta tarea.",
     "err_select_cook_short": "Por favor selecciona un cocinero.",
     "err_update_task": "Error al actualizar la tarea.",
-    "err_connection": "No se pudo guardar: se cortó la conexión o venció el código del personal. Recarga la página y vuelve a intentarlo.",
+    "err_connection_retry": "No se pudo confirmar si se guardó (se cortó la conexión o venció el código del personal). Puedes volver a intentarlo: no se contará dos veces.",
+    "err_connection": "No se pudo confirmar si se guardó (se cortó la conexión o venció el código del personal). La lista se volvió a cargar: si la tarea sigue pendiente, inténtalo otra vez. Si vuelve a fallar, cierra y abre la app.",
+    "err_load_list": "No se pudo cargar la lista. Revisa el wifi y toca Reintentar; si sigue igual, cierra y abre la app.",
+    "retry_btn": "Reintentar",
     "no_tasks_today": "No hay tareas programadas para Hoy (Tareas asignadas de hoy).",
     "no_tasks_tomorrow": "No hay tareas programadas para Mañana - ",
     "add_manual_today": "-- Agregar Tarea para Hoy --",
@@ -1569,6 +1572,8 @@
     "adminOnly": "Esta sección es solo para administración."
   },
   "Limpieza": {
+    "err_load": "No se pudo cargar. Revisa el wifi y vuelve a abrir la hoja.",
+    "err_connection": "No se pudo confirmar si se guardó (se cortó la conexión o venció el código del personal). La hoja se volvió a cargar: revisa si ya aparece antes de intentarlo otra vez.",
     "title": "Limpieza de {name}",
     "subtitle": "Una sola hoja para las tareas de hoy de esta carne",
     "tagRaw": "CRUDO",

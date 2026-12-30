@@ -73,12 +73,16 @@ export default function DeepCleanTab({ cooks }: { cooks: { id: string; name: str
     const [busy, setBusy] = useState<string | null>(null);
     const [err, setErr] = useState<string | null>(null);
 
-    const load = useCallback(async () => setData(await getDeepCleanOverview()), []);
+    const load = useCallback(async () => {
+        try { setData(await getDeepCleanOverview()); }
+        catch (e) { console.error('getDeepCleanOverview failed', e); setErr(t('err_save')); }
+    }, [t]);
     useEffect(() => {
         let cancelled = false;
-        getDeepCleanOverview().then(d => { if (!cancelled) setData(d); });
+        getDeepCleanOverview().then(d => { if (!cancelled) setData(d); })
+            .catch(e => { console.error('getDeepCleanOverview failed', e); if (!cancelled) setErr(t('err_save')); });
         return () => { cancelled = true; };
-    }, []);
+    }, [t]);
 
     const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString(locale === 'es' ? 'es-PE' : 'en-US', {
         weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York',

@@ -66,6 +66,9 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
             if (!res.success) { setError(res.error); return; }
             setCtx(res.context);
             setQty(q => Object.fromEntries(res.context.products.map(p => [p.id, q[p.id] ?? 0])));
+        }).catch(e => {
+            console.error('getCleaningContext failed', e);
+            if (alive) setError(t('err_load'));
         });
         return () => { alive = false; };
     }, [rawId, reload]);
@@ -84,9 +87,16 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
     const undoBola = async (id: string) => {
         if (undoing) return;
         setUndoing(id); setError(null);
-        const res = await undoCleaningSession(id);
+        let res: Awaited<ReturnType<typeof undoCleaningSession>> | null = null;
+        try {
+            res = await undoCleaningSession(id);
+        } catch (e) {
+            console.error('undoCleaningSession failed', e);
+            setError(t('err_connection'));
+        }
         setUndoing(null); setConfirmUndo(null);
-        if (!res.success) { setError(res.error); return; }
+        if (res && !res.success) { setError(res.error); return; }
+        // Reload either way (an undo that went through shows as gone).
         setReload(r => r + 1);
         onChanged?.();
     };
@@ -126,7 +136,10 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         if (!ctx || !ready || busy) return;
         setBusy(true);
         setError(null);
-        const res = await completeCleaningSession({
+        let res: Awaited<ReturnType<typeof completeCleaningSession>>;
+        try {
+        // Pressing Confirmar again after a lost answer is safe: the server counts the same sheet once.
+        res = await completeCleaningSession({
             rawIngredientId: ctx.raw.id,
             pieceId: piece ? piece.id : null,
             rawUnits: piece ? 1 : units > 0 ? units : null,
@@ -136,6 +149,14 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
             outputs: ctx.products.map(p => ({ ingredientId: p.id, qty: qty[p.id] ?? 0, leftoverG: leftG(p.id) })),
             cookIds: cooks,
         });
+        } catch (e) {
+            console.error('completeCleaningSession failed', e);
+            setBusy(false);
+            setError(t('err_connection'));
+            setReload(r => r + 1); // a bola that did get saved drops off the list
+            onChanged?.();
+            return;
+        }
         setBusy(false);
         if (!res.success) { setError(res.error); return; }
         onDone(

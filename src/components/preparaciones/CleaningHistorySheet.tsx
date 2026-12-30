@@ -35,6 +35,9 @@ export default function CleaningHistorySheet({ rawId, rawName, locale, onClose }
             if (!alive) return;
             if (!res.success) { setError(res.error); return; }
             setRows(res.rows); setSummary(res.summary); setBatch(res.batch);
+        }).catch(e => {
+            console.error('getCleaningHistory failed', e);
+            if (alive) setError(t('err_load'));
         });
         return () => { alive = false; };
     }, [rawId, days]);

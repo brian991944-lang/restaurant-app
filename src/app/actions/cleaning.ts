@@ -44,6 +44,9 @@ function lbToMetric(metric: string): number | null {
     return getConversionFactor('lb', metric);
 }
 
+// A save whose answer never reached the tablet can be sent again; inside this window it counts once.
+const RETRY_WINDOW_MS = 3 * 60 * 1000;
+
 // ───────────────────────── context for the sheet ─────────────────────────
 
 export interface CleaningProduct {
@@ -266,6 +269,24 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
         const now = new Date();
         const businessDate = getBusinessDate(now);
         const { start, end } = getScheduleWindowUtc(businessDate);
+
+        // The cook pressed Confirmar again after a save whose answer was lost: the same
+        // sheet (same meat, weights and cooks) was saved moments ago. Don't count it twice.
+        // (A registered bola is already safe: it can only be cleaned once.)
+        if (!piece) {
+            const recent = await prisma.cleaningSession.findFirst({
+                where: {
+                    rawIngredientId: raw.id,
+                    rawWeightLb: input.rawWeightLb,
+                    wasteWeightLb: input.wasteWeightLb,
+                    cookNames,
+                    createdAt: { gte: new Date(now.getTime() - RETRY_WINDOW_MS) },
+                },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true },
+            });
+            if (recent) return { success: true, sessionId: recent.id, math };
+        }
 
         const sessionId = await prisma.$transaction(async tx => {
             // 1. raw out

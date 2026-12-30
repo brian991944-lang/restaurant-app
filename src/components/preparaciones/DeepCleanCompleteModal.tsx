@@ -87,10 +87,19 @@ export default function DeepCleanCompleteModal({ ingredientId, taskName, assignm
             return;
         }
         setStatus(t('saving'));
-        const res = await completeDeepCleanTask(ingredientId, selectedCooks, {
-            afterUrl: after.url, afterThumbUrl: after.thumbUrl,
-            beforeUrl: before?.url ?? null, beforeThumbUrl: before?.thumbUrl ?? null,
-        }, assignmentId);
+        let res: Awaited<ReturnType<typeof completeDeepCleanTask>>;
+        try {
+            // A retry after a lost answer finds the task already done and only refreshes its photos.
+            res = await completeDeepCleanTask(ingredientId, selectedCooks, {
+                afterUrl: after.url, afterThumbUrl: after.thumbUrl,
+                beforeUrl: before?.url ?? null, beforeThumbUrl: before?.thumbUrl ?? null,
+            }, assignmentId);
+        } catch (e) {
+            console.error('completeDeepCleanTask failed', e);
+            setError(tp('err_connection_retry'));
+            setStatus(null);
+            return;
+        }
         if (!res.success) {
             setError(res.error === 'PHOTOS_NOT_READY' ? t('photos_pending') : t('err_save'));
             setStatus(null);
