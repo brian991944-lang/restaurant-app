@@ -305,6 +305,7 @@
     "err_select_cook": "Por favor selecciona al menos un cocinero que completó esta tarea.",
     "err_select_cook_short": "Por favor selecciona un cocinero.",
     "err_update_task": "Error al actualizar la tarea.",
+    "err_staff_code": "Hay que volver a poner el código del personal. Te llevo a la pantalla del código y luego regresas aquí.",
     "err_connection_retry": "No se pudo confirmar si se guardó (se cortó la conexión o venció el código del personal). Puedes volver a intentarlo: no se contará dos veces.",
     "err_connection": "No se pudo confirmar si se guardó (se cortó la conexión o venció el código del personal). La lista se volvió a cargar: si la tarea sigue pendiente, inténtalo otra vez. Si vuelve a fallar, cierra y abre la app.",
     "err_load_list": "No se pudo cargar la lista. Revisa el wifi y toca Reintentar; si sigue igual, cierra y abre la app.",

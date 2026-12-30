@@ -305,6 +305,7 @@
     "err_select_cook": "Please select at least one cook who completed this task.",
     "err_select_cook_short": "Please select a cook.",
     "err_update_task": "Error updating task.",
+    "err_staff_code": "The staff code is needed again. Taking you to the code screen; you'll come back here after.",
     "err_connection_retry": "Couldn't confirm the save (the connection dropped or the staff code timed out). You can try again: it won't be counted twice.",
     "err_connection": "Couldn't confirm the save (the connection dropped or the staff code timed out). The list was reloaded: if the task is still pending, try again. If it fails again, close and reopen the app.",
     "err_load_list": "Couldn't load the list. Check the wifi and tap Retry; if it keeps failing, close and reopen the app.",

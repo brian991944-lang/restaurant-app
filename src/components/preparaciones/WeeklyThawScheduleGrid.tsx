@@ -9,6 +9,20 @@ import {
     updateCategoryCookAssignment,
     updateIngredientCookOverride,
 } from '@/app/actions/recurringPrep';
+import { withTimeout, logPrepFailure, failureReason } from '@/lib/prepTaskClient';
+
+/** A save that throws or never answers comes back as a failed save, so the cell never stays "saving". */
+async function guardedSave<T extends { success: boolean; error?: string }>(p: Promise<T>): Promise<T | { success: false; error: string }> {
+    try {
+        return await withTimeout(p, 30_000);
+    } catch (e) {
+        const reason = failureReason(e);
+        console.error('thaw schedule save failed', e);
+        logPrepFailure('calendario-descongelado', reason);
+        return { success: false, error: reason };
+    }
+}
+
 
 // Lun=1, Mar=2, Mié=3, Jue=4, Vie=5, Sáb=6, Dom=0  (matches RecurringPrepRule.dayOfWeek)
 const DAYS = [
@@ -141,7 +155,7 @@ export default function WeeklyThawScheduleGrid() {
         if (rawValue === committed) return;
 
         markSaving(key);
-        const res = await upsertRecurringRule(ingredientId, dayOfWeek, amount, mode);
+        const res = await guardedSave(upsertRecurringRule(ingredientId, dayOfWeek, amount, mode));
         if (res.success) {
             const normalised = amount > 0 ? String(amount) : '';
             committedValues.current[key] = normalised;
@@ -160,7 +174,7 @@ export default function WeeklyThawScheduleGrid() {
 
         setCellModes(prev => ({ ...prev, [key]: newMode }));
         markSaving(key);
-        const res = await upsertRecurringRule(ingredientId, dayOfWeek, amount, newMode);
+        const res = await guardedSave(upsertRecurringRule(ingredientId, dayOfWeek, amount, newMode));
         if (res.success) {
             committedModes.current[key] = newMode;
         } else {
@@ -174,7 +188,7 @@ export default function WeeklyThawScheduleGrid() {
         setGroups(prev => prev.map(g =>
             g.categoryId === categoryId ? { ...g, cookAssignment: cook } : g,
         ));
-        const res = await updateCategoryCookAssignment(categoryId, cook);
+        const res = await guardedSave(updateCategoryCookAssignment(categoryId, cook));
         if (!res.success) {
             alert(`Error al guardar: ${res.error ?? 'Inténtelo de nuevo'}`);
             load();
@@ -188,7 +202,7 @@ export default function WeeklyThawScheduleGrid() {
                 ing.id === ingredientId ? { ...ing, cookAssignmentOverride: cook } : ing,
             ),
         })));
-        const res = await updateIngredientCookOverride(ingredientId, cook);
+        const res = await guardedSave(updateIngredientCookOverride(ingredientId, cook));
         if (!res.success) {
             alert(`Error al guardar: ${res.error ?? 'Inténtelo de nuevo'}`);
             load();

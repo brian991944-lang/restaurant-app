@@ -6,6 +6,7 @@ import { Camera, X } from 'lucide-react';
 import { compressDeepCleanPhoto, uploadDeepCleanPhoto, type DeepCleanPhotoKind } from '@/lib/deepCleanUpload';
 import { completeDeepCleanTask } from '@/app/actions/deepClean';
 import { getBusinessDate } from '@/lib/businessDay';
+import { withTimeout, logPrepFailure, failureReason } from '@/lib/prepTaskClient';
 
 type Photo = { full: Blob; thumb: Blob; previewUrl: string };
 
@@ -90,13 +91,14 @@ export default function DeepCleanCompleteModal({ ingredientId, taskName, assignm
         let res: Awaited<ReturnType<typeof completeDeepCleanTask>>;
         try {
             // A retry after a lost answer finds the task already done and only refreshes its photos.
-            res = await completeDeepCleanTask(ingredientId, selectedCooks, {
+            res = await withTimeout(completeDeepCleanTask(ingredientId, selectedCooks, {
                 afterUrl: after.url, afterThumbUrl: after.thumbUrl,
                 beforeUrl: before?.url ?? null, beforeThumbUrl: before?.thumbUrl ?? null,
-            }, assignmentId);
+            }, assignmentId), 30_000);
         } catch (e) {
             console.error('completeDeepCleanTask failed', e);
-            setError(tp('err_connection_retry'));
+            logPrepFailure('limpieza-profunda', failureReason(e));
+            setError(`${tp('err_connection_retry')} (${failureReason(e)})`);
             setStatus(null);
             return;
         }

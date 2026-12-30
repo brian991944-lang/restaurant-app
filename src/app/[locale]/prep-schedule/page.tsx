@@ -13,7 +13,8 @@ import { isDeepCleanCategory } from '@/lib/deepClean';
 import { undoCleaningSession } from '@/app/actions/cleaning';
 import { useState, useEffect, useRef } from 'react';
 import { getDigitalRecipes } from '@/app/actions/recetario';
-import { getDailyPrepTasks, completePrepTask, PrepTask, undoPrepTask, getCompletedPrepLogs, createManualPrepAssignment, deletePrepAssignment, getDefrostingPresets, getAirTightRules, createOrUpdatePrepRule, deleteAirTightRule, applyRulesToCategory } from '@/app/actions/prepSchedule';
+import { postPrepTask, logPrepFailure, withTimeout, goToStaffCode, failureReason, StaffCodeError } from '@/lib/prepTaskClient';
+import { getDailyPrepTasks, PrepTask, getCompletedPrepLogs, createManualPrepAssignment, getDefrostingPresets, getAirTightRules, createOrUpdatePrepRule, deleteAirTightRule, applyRulesToCategory } from '@/app/actions/prepSchedule';
 import { getConversionFactor } from '@/lib/conversion';
 import { getAssignmentsForDate, assignNightShiftTasks } from '@/app/actions/nightShift';
 import { getBusinessDate, getBusinessDayOfWeek, getNextBusinessDate } from '@/lib/businessDay';
@@ -100,12 +101,21 @@ export default function PrepSchedulePage() {
         setSavingNight(false);
         setQuickAdding(false);
         setIsLoading(false);
-        alert(t('PrepSchedule.err_connection'));
+        if (err instanceof StaffCodeError) {
+            // The staff code is needed again: send the cook to the code screen, then back here.
+            alert(t('PrepSchedule.err_staff_code'));
+            goToStaffCode();
+            return;
+        }
+        const reason = failureReason(err);
+        logPrepFailure('prep-schedule', reason);
+        alert(`${t('PrepSchedule.err_connection')}\n\n(${reason})`);
         void loadDataForTab(activeTab);
     };
     const safeCall = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
         try {
-            return await fn();
+            // A call that never answers counts as failed, so the row can't stay busy.
+            return await withTimeout(fn(), 40_000);
         } catch (err) {
             recoverFromFailure(err);
             return null;
@@ -113,7 +123,7 @@ export default function PrepSchedulePage() {
     };
     const guarded = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) => async (...args: A): Promise<void> => {
         try {
-            await fn(...args);
+            await withTimeout(fn(...args), 60_000);
         } catch (err) {
             recoverFromFailure(err);
         }
@@ -440,7 +450,7 @@ export default function PrepSchedulePage() {
 
         setCompleting(task.ingredientId);
 
-        const res = await safeCall(() => completePrepTask(task.ingredientId, actual, [cookId], task.assignmentId));
+        const res = await safeCall(() => postPrepTask({ action: 'complete', ingredientId: task.ingredientId, amount: actual, userIds: [cookId], assignmentId: task.assignmentId }));
         if (res?.success) {
             const cookName = prepUsers.find(u => u.id === cookId)?.name || 'Any Cook';
             setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: true, actualAmount: actual, completedBy: cookName } : t));
@@ -456,7 +466,7 @@ export default function PrepSchedulePage() {
         setCompleting(task.ingredientId);
 
         if (deleteTaskReason === 'MISTAKE') {
-            const ok = task.assignmentId ? await safeCall(() => deletePrepAssignment(task.assignmentId!)) : true;
+            const ok = task.assignmentId ? await safeCall(() => postPrepTask({ action: 'delete', assignmentId: task.assignmentId! })) : true;
             if (!ok) {
                 setDeleteTaskCandidate(null);
                 setDeleteTaskReason(null);
@@ -477,7 +487,7 @@ export default function PrepSchedulePage() {
             }
             const cook = prepUsers.find(u => u.id === deleteTaskCook);
             const cookName = cook ? cook.name : t('PrepSchedule.unknown_cook');
-            const res = await safeCall(() => completePrepTask(task.ingredientId, 0, [deleteTaskCook], task.assignmentId, `Not Necessary, skipped by ${cookName}`));
+            const res = await safeCall(() => postPrepTask({ action: 'complete', ingredientId: task.ingredientId, amount: 0, userIds: [deleteTaskCook], assignmentId: task.assignmentId, note: `Not Necessary, skipped by ${cookName}` }));
             if (res === null) {
                 // safeCall already told the cook what happened.
             } else if (res.success) {
@@ -508,7 +518,7 @@ export default function PrepSchedulePage() {
         setCompletionCooks([]);
         setCompleting(task.ingredientId);
 
-        const res = await safeCall(() => completePrepTask(task.ingredientId, actual, selectedCooks, task.assignmentId));
+        const res = await safeCall(() => postPrepTask({ action: 'complete', ingredientId: task.ingredientId, amount: actual, userIds: selectedCooks, assignmentId: task.assignmentId }));
         if (res === null) {
             // safeCall already told the cook what happened; the row goes back to Completar.
         } else if (res.success) {
@@ -543,7 +553,7 @@ export default function PrepSchedulePage() {
 
         const res = await safeCall(() => task.isDeepClean && task.assignmentId
             ? undoDeepCleanTask(task.ingredientId, task.assignmentId)
-            : undoPrepTask(task.ingredientId, actual, task.assignmentId));
+            : postPrepTask({ action: 'undo', ingredientId: task.ingredientId, amount: actual, assignmentId: task.assignmentId }));
         if (res?.success) {
             setMorningTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
             setTomorrowTasks(prev => prev.map(t => t.ingredientId === task.ingredientId ? { ...t, completed: false, actualAmount: null, completedBy: undefined } : t));
@@ -1200,7 +1210,7 @@ export default function PrepSchedulePage() {
             }
 
             setCompleting(ing.id);
-            const res = await safeCall(() => completePrepTask(ing.id, parseFloat(qtyStr), [userId]));
+            const res = await safeCall(() => postPrepTask({ action: 'complete', ingredientId: ing.id, amount: parseFloat(qtyStr), userIds: [userId] }));
 
             if (res === null) {
                 // safeCall already told the cook what happened.
@@ -1228,7 +1238,7 @@ export default function PrepSchedulePage() {
             let successCount = 0;
             let failed = false;
             for (const log of logs) {
-                const res = await safeCall(() => undoPrepTask(ing.id, log.actualAmount, log.id));
+                const res = await safeCall(() => postPrepTask({ action: 'undo', ingredientId: ing.id, amount: log.actualAmount, assignmentId: log.id }));
                 if (res === null) { failed = true; break; }
                 if (res?.success) successCount++;
             }

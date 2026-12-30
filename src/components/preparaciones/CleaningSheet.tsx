@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { getCleaningContext, completeCleaningSession, undoCleaningSession, type CleaningContext } from '@/app/actions/cleaning';
 import { computeCleaning, type CleaningFlag } from '@/lib/cleaningMath';
+import { withTimeout, logPrepFailure, failureReason } from '@/lib/prepTaskClient';
 
 // Hoja de limpieza (cook). One sheet for every task under a raw protein:
 // ① piezas + peso crudo (lb) ② merma (lb) ③ porciones por producto, with the
@@ -89,10 +90,11 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         setUndoing(id); setError(null);
         let res: Awaited<ReturnType<typeof undoCleaningSession>> | null = null;
         try {
-            res = await undoCleaningSession(id);
+            res = await withTimeout(undoCleaningSession(id), 30_000);
         } catch (e) {
             console.error('undoCleaningSession failed', e);
-            setError(t('err_connection'));
+            logPrepFailure('limpieza-deshacer', failureReason(e));
+            setError(`${t('err_connection')} (${failureReason(e)})`);
         }
         setUndoing(null); setConfirmUndo(null);
         if (res && !res.success) { setError(res.error); return; }
@@ -139,7 +141,7 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         let res: Awaited<ReturnType<typeof completeCleaningSession>>;
         try {
         // Pressing Confirmar again after a lost answer is safe: the server counts the same sheet once.
-        res = await completeCleaningSession({
+        res = await withTimeout(completeCleaningSession({
             rawIngredientId: ctx.raw.id,
             pieceId: piece ? piece.id : null,
             rawUnits: piece ? 1 : units > 0 ? units : null,
@@ -148,11 +150,12 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
             carryInLb,
             outputs: ctx.products.map(p => ({ ingredientId: p.id, qty: qty[p.id] ?? 0, leftoverG: leftG(p.id) })),
             cookIds: cooks,
-        });
+        }), 30_000);
         } catch (e) {
             console.error('completeCleaningSession failed', e);
+            logPrepFailure('limpieza-confirmar', failureReason(e));
             setBusy(false);
-            setError(t('err_connection'));
+            setError(`${t('err_connection')} (${failureReason(e)})`);
             setReload(r => r + 1); // a bola that did get saved drops off the list
             onChanged?.();
             return;

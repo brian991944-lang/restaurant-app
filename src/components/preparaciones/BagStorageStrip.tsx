@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Plus, Refrigerator, Snowflake, Trash2, X } from 'lucide-react';
 import { closeStoredBag, deleteStoredBag, getBagStorage, storeBags, type BagLocation, type BagStorageTask, type StoredBagRow } from '@/app/actions/storedBags';
 import { expiryDate, formatLabelDate, shelfLifeDays } from '@/lib/labels';
+import { withTimeout, logPrepFailure, failureReason } from '@/lib/prepTaskClient';
 
 // Guardar sobras: a strip on Preparaciones › Hoy, one card per storage task
 // (corazón de cebolla, corazón de tomate para fondos). "Guardar bolsas" logs one
@@ -171,12 +172,13 @@ function StoreBagsModal({ task, cooks, unit, onUnitChange, onClose, onSaved, t, 
         setError(null);
         try {
             // Pressing Guardar again after a lost answer is safe: the server hands back the same bags.
-            const res = await storeBags({ ingredientId: task.ingredientId, weightsG: filled.map(toG), location, userIds: selected });
+            const res = await withTimeout(storeBags({ ingredientId: task.ingredientId, weightsG: filled.map(toG), location, userIds: selected }), 30_000);
             if (res.success) onSaved(res.bags, res.cookNames);
             else setError(t(`err_${res.code}`));
         } catch (e) {
             console.error('storeBags failed', e);
-            setError(tp('err_connection_retry'));
+            logPrepFailure('guardar-sobras', failureReason(e));
+            setError(`${tp('err_connection_retry')} (${failureReason(e)})`);
         } finally {
             setSaving(false);
         }
@@ -291,11 +293,12 @@ function BagListModal({ task, cooks, locale, unit, onClose, onChanged, t, tp }: 
         setBusy(bag.id);
         setError(null);
         try {
-            const res = kind === 'DELETE' ? await deleteStoredBag(bag.id) : await closeStoredBag(bag.id, kind, byName || undefined);
+            const res = await withTimeout(kind === 'DELETE' ? deleteStoredBag(bag.id) : closeStoredBag(bag.id, kind, byName || undefined), 30_000);
             if (!res.success) setError(t(`err_${res.code}`));
         } catch (e) {
             console.error('bag change failed', e);
-            setError(tp('err_connection_retry'));
+            logPrepFailure('guardar-sobras-bolsa', failureReason(e));
+            setError(`${tp('err_connection_retry')} (${failureReason(e)})`);
         }
         // Reload either way, so the list shows what the server really has.
         try { await onChanged(); } catch (e) { console.error('bag list reload failed', e); }
