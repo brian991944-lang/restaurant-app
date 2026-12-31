@@ -38,8 +38,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (staffGateOn()) {
-        const session = await verifyStaffSession(req.cookies.get(STAFF_COOKIE)?.value);
-        if (!session) return json({ success: false, error: 'STAFF_CODE' }, 401);
+        const raw = req.cookies.get(STAFF_COOKIE)?.value;
+        const session = await verifyStaffSession(raw);
+        if (!session) {
+            // Say why, so a 401 the tablet doesn't expect can be traced (cookie names only, never values).
+            const names = req.cookies.getAll().map(c => c.name).join(',');
+            console.error(`[prep gate 401] ${String(action)}: staff cookie ${raw ? `present (${raw.length} chars) but not accepted` : 'missing'}; cookies [${names}]`);
+            return json({ success: false, error: raw ? 'STAFF_CODE_INVALID' : 'STAFF_CODE_MISSING' }, 401);
+        }
     }
 
     const ingredientId = str(body.ingredientId);
