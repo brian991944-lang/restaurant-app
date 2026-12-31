@@ -22,6 +22,8 @@ export interface StaffSession {
     n: string;
     r: StaffRole;
     exp: number;
+    /** When it was signed (unix seconds). Lets a stale page end only its own session. Older cookies lack it. */
+    iat?: number;
 }
 
 const enc = new TextEncoder();
@@ -49,7 +51,7 @@ async function key(): Promise<CryptoKey | null> {
 export async function signStaffSession(s: StaffSession): Promise<string> {
     const k = await key();
     if (!k) throw new Error('STAFF_SESSION_SECRET is not set');
-    const payload = b64url(enc.encode(JSON.stringify(s)));
+    const payload = b64url(enc.encode(JSON.stringify({ ...s, iat: s.iat ?? Math.floor(Date.now() / 1000) })));
     const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(payload)));
     return `${payload}.${b64url(sig)}`;
 }

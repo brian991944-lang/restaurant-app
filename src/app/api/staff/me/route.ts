@@ -14,6 +14,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
         gate: staffGateOn(),
         idleMinutes: Number.isFinite(idle) && idle >= 0 ? idle : 20,
-        staff: s ? { name: s.n, role: s.r } : null
+        staff: s ? { name: s.n, role: s.r, since: s.iat ?? null } : null
     }, { headers: { 'Cache-Control': 'no-store' } });
 }

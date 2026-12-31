@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { UserRound } from 'lucide-react';
 
-type Me = { gate: boolean; idleMinutes: number; staff: { name: string; role: string } | null };
+type Me = { gate: boolean; idleMinutes: number; staff: { name: string; role: string; since?: number | null } | null };
 
 const localeOf = (p: string) => p.match(/^\/(en|es)(\/|$)/)?.[1] ?? 'es';
 
@@ -19,15 +19,52 @@ export default function StaffBar({ collapsed }: { collapsed?: boolean }) {
     const [me, setMe] = useState<Me | null>(null);
     const lastActive = useRef(Date.now());
 
-    useEffect(() => {
-        let alive = true;
-        fetch('/api/staff/me', { credentials: 'same-origin', cache: 'no-store' })
-            .then(r => r.json()).then(d => { if (alive) setMe(d); }).catch(() => { });
-        return () => { alive = false; };
+    const meRef = useRef<Me | null>(null);
+    meRef.current = me;
+    const readMe = useCallback(async (): Promise<Me | null> => {
+        try {
+            const r = await fetch('/api/staff/me', { credentials: 'same-origin', cache: 'no-store' });
+            return await r.json() as Me;
+        } catch {
+            return null;
+        }
     }, []);
 
-    const signOut = useCallback(async () => {
-        try { await fetch('/api/staff/logout', { method: 'POST', credentials: 'same-origin' }); } catch { }
+    useEffect(() => {
+        let alive = true;
+        readMe().then(d => { if (alive && d) setMe(d); });
+        // Back from the background: someone may have signed in meanwhile, so read who it is now.
+        const onVisible = () => {
+            if (document.visibilityState !== 'visible') return;
+            readMe().then(d => {
+                if (!alive || !d) return;
+                const before = meRef.current?.staff;
+                if (d.staff && (d.staff.since !== before?.since || d.staff.name !== before?.name)) lastActive.current = Date.now();
+                setMe(d);
+            });
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => { alive = false; document.removeEventListener('visibilitychange', onVisible); };
+    }, [readMe]);
+
+    // 'switch' (the button) always ends the session. 'idle' ends only the session this page knew:
+    // the server keeps a newer one that someone started on this device meanwhile.
+    const signOut = useCallback(async (reason: 'idle' | 'switch' = 'switch') => {
+        const staff = meRef.current?.staff;
+        try {
+            const r = await fetch('/api/staff/logout', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason, since: staff?.since ?? null, name: staff?.name ?? null }),
+            });
+            const out = await r.json().catch(() => null) as { kept?: boolean } | null;
+            if (reason === 'idle' && out?.kept) {
+                // A newer session is live on this device: show it instead of locking the screen.
+                window.location.reload();
+                return;
+            }
+        } catch { }
         sessionStorage.setItem('isAdmin', 'false');
         const here = window.location.pathname + window.location.search;
         window.location.replace(`/${localeOf(here)}/entrar?next=${encodeURIComponent(here)}`);
@@ -40,7 +77,7 @@ export default function StaffBar({ collapsed }: { collapsed?: boolean }) {
         const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
         events.forEach(e => window.addEventListener(e, bump, { passive: true }));
         const limit = me.idleMinutes * 60 * 1000;
-        const timer = setInterval(() => { if (Date.now() - lastActive.current >= limit) signOut(); }, 15000);
+        const timer = setInterval(() => { if (Date.now() - lastActive.current >= limit) signOut('idle'); }, 15000);
         return () => { events.forEach(e => window.removeEventListener(e, bump)); clearInterval(timer); };
     }, [me, signOut, pathname]);
 
@@ -53,7 +90,7 @@ export default function StaffBar({ collapsed }: { collapsed?: boolean }) {
                     {me.staff.name}
                 </span>
             )}
-            <button type="button" onClick={signOut} style={{ background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8rem', textDecoration: 'underline', textUnderlineOffset: 3, whiteSpace: 'nowrap' }}>
+            <button type="button" onClick={() => signOut('switch')} style={{ background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.8rem', textDecoration: 'underline', textUnderlineOffset: 3, whiteSpace: 'nowrap' }}>
                 {collapsed ? t('switch_short') : t('switch_user')}
             </button>
         </div>
