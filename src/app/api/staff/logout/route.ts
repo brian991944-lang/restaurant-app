@@ -4,7 +4,9 @@
  * The idle lock of a page that sat open in the background can fire long after
  * someone else signed in on the same device. That page sends the session it
  * knew ({ reason: 'idle', since }); when the session in the cookie is a newer
- * one, it is left alone. "Cambiar de usuario" (reason 'switch') always ends it.
+ * one, it is left alone. A page from before this change sends nothing: then a
+ * session younger than the idle limit is kept, since an idle page can't have
+ * started it. "Cambiar de usuario" (reason 'switch') always ends it.
  * Every logout is logged, so a lost session can be traced.
  */
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,12 +20,23 @@ export async function POST(req: NextRequest) {
     const reason = typeof body.reason === 'string' ? body.reason.slice(0, 20) : 'unknown';
     const current = await verifyStaffSession(req.cookies.get(STAFF_COOKIE)?.value);
 
-    if (reason === 'idle' && current) {
+    if (current && reason !== 'switch') {
         const since = typeof body.since === 'number' ? body.since : null;
         const name = typeof body.name === 'string' ? body.name : null;
-        const sameSession = since !== null ? current.iat === since : (current.iat === undefined && name === current.n);
-        if (!sameSession) {
-            console.error(`[staff logout] ignored stale idle logout from a page that knew ${name ?? '?'} (${since ?? '-'}); current session ${current.n} (${current.iat ?? '-'}) kept`);
+        let keep: boolean;
+        if (reason === 'idle' && since !== null) {
+            // The page says which session it knew: end only that one.
+            keep = current.iat !== since;
+        } else {
+            // A page from before this update (no body), or one that didn't know the session's time.
+            // An idle lock fires only after IDLE minutes untouched, so it can't belong to a
+            // session started more recently than that: someone signed in on another page.
+            const idle = Number(process.env.STAFF_IDLE_MINUTES ?? '20');
+            const windowS = (Number.isFinite(idle) && idle > 0 ? idle : 20) * 60;
+            keep = current.iat !== undefined && Date.now() / 1000 - current.iat < windowS;
+        }
+        if (keep) {
+            console.error(`[staff logout] kept ${current.n} (${current.iat ?? '-'}): ${reason} logout from a page that knew ${name ?? '?'} (${since ?? '-'})`);
             return NextResponse.json({ ok: true, kept: true });
         }
     }
