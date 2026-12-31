@@ -150,6 +150,23 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
 
         const mergedTasks: PrepTask[] = [];
 
+        // RAW and PROCESSED items are products, not work: when one runs low the alert
+        // goes on the PREP task that makes it (linked by parentId), never on a row of its own.
+        const isProduct = (ing: { type: string }) => ing.type === 'RAW' || ing.type === 'PROCESSED';
+        const productById = new Map(rawIngredients.filter(isProduct).map(p => [p.id, p]));
+
+        /** Plan B (Emergency): amount needed when stock < (Avg Daily * Threshold), or null when there is no emergency. */
+        const emergencyNeed = (ing: any): number | null => {
+            const rules: any[] = ing.prepRules || [];
+            const stock = (ing.inventory?.frozenQty || 0) + (ing.inventory?.thawingQty || 0);
+            const demand = (demandMap.get(ing.id) || 0) / 14;
+            const emergRule = rules.find((r: any) => r.ruleType === 'EMERGENCY') || { emergencyDays: 3, emergencyThreshold: 1.5 };
+            if (!(demand > 0 && stock < demand * emergRule.emergencyThreshold)) return null;
+            const tomorrowDOW = (dayOfWeek + 1) % 7;
+            if (rules.some((r: any) => r.ruleType === 'REGULAR' && r.activeDays?.includes(tomorrowDOW))) return null;
+            return Math.round(Math.max(0, demand * (emergRule.emergencyDays || 3) * 1.2 - stock));
+        };
+
         for (let i = 0; i < rawIngredients.length; i++) {
             const ingredient = rawIngredients[i];
             const assignment = assignedTasksMap.get(ingredient.id);
@@ -192,18 +209,19 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
                 }
             }
 
-            // Plan B (Emergency) - Check if stock < (Avg Daily * Threshold)
-            if (!hasAirTightRuleToday) {
-                const emergRule = rules.find((r: any) => r.ruleType === 'EMERGENCY') || { emergencyDays: 3, emergencyThreshold: 1.5 };
-                if (currentStock < (avgDemand * emergRule.emergencyThreshold) && avgDemand > 0) {
-                    const tomorrowDOW = (dayOfWeek + 1) % 7;
-                    const regularTomorrow = rules.some((r: any) => r.ruleType === 'REGULAR' && (r.activeDays && r.activeDays.includes(tomorrowDOW)));
-                    if (!regularTomorrow) {
-                        isEmergency = true;
-                        hasAirTightRuleToday = true;
-                        const needed = (avgDemand * (emergRule.emergencyDays || 3) * 1.2) - currentStock;
-                        airTightSuggestedAmount = Math.round(Math.max(0, needed));
-                    }
+            // Plan B (Emergency)
+            if (!hasAirTightRuleToday && !isProduct(ingredient)) {
+                let needed = emergencyNeed(ingredient);
+                if (needed === null && ingredient.type === 'PREP' && ingredient.parentId && !ingredient.subtractFromInventory) {
+                    const product = productById.get(ingredient.parentId);
+                    needed = product ? emergencyNeed(product) : null;
+                    // Pounds of product are not units of the task: only carry the amount when both count the same way.
+                    if (product && needed !== null && product.metric?.toLowerCase() !== ingredient.metric?.toLowerCase()) needed = 0;
+                }
+                if (needed !== null) {
+                    isEmergency = true;
+                    hasAirTightRuleToday = true;
+                    airTightSuggestedAmount = needed;
                 }
             }
 
