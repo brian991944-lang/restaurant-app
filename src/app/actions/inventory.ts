@@ -538,7 +538,7 @@ export async function getInventarioOverview() {
         const cleaningIds = raws.filter(r => r.cleaningMode).map(r => r.id);
         if (cleaningIds.length > 0 && (await isAdminSession())) {
             const sessions = await prisma.cleaningSession.findMany({
-                where: { rawIngredientId: { in: cleaningIds } },
+                where: { rawIngredientId: { in: cleaningIds }, rawWeightLb: { gt: 0 } }, // bolas, not portions made from leftovers
                 orderBy: { createdAt: 'desc' },
                 distinct: ['rawIngredientId'],
                 include: { outputs: { include: { ingredient: { select: { name: true, nameEs: true } } } } },

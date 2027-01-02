@@ -1664,7 +1664,20 @@
     "todayUndo": "Undo",
     "todayUndoConfirm": "Undo this bola",
     "todayNext": "Now enter bola {n}:",
-    "addBola": "+ Another bola"
+    "addBola": "+ Another bola",
+    "todayLeftovers": "From leftovers",
+    "todayUndoLeftovers": "Undo this",
+    "leftoverMove": "Leftovers: {list}",
+    "useLeftovers": "Use leftovers",
+    "sobTitle": "Leftovers kept",
+    "sobNone": "No leftovers kept.",
+    "sobOpen": "Make portions from leftovers",
+    "sobHint": "Combine the leftovers of several bolas. Enter how many portions you made and how many grams remain afterwards.",
+    "sobHave": "{g} g kept",
+    "sobRemain": "remaining",
+    "sobShort": "The app had {have} g and these portions take about {need} g. If you used other leftovers that weren't logged, enter what remains and save.",
+    "sobSave": "Save",
+    "needCookSob": "Pick who did it."
   },
   "DeepClean": {
     "tab": "Deep Cleaning",

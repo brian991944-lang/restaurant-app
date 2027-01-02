@@ -1664,7 +1664,20 @@
     "todayUndo": "Deshacer",
     "todayUndoConfirm": "Deshacer esta bola",
     "todayNext": "Ahora registra la bola {n}:",
-    "addBola": "+ Otra bola"
+    "addBola": "+ Otra bola",
+    "todayLeftovers": "Con sobras",
+    "todayUndoLeftovers": "Deshacer esto",
+    "leftoverMove": "Sobras: {list}",
+    "useLeftovers": "Usar sobras",
+    "sobTitle": "Sobras guardadas",
+    "sobNone": "No hay sobras guardadas.",
+    "sobOpen": "Armar porciones con sobras",
+    "sobHint": "Junta las sobras de varias bolas. Pon cuántas porciones armaste y cuántos gramos quedan después.",
+    "sobHave": "Hay {g} g guardados",
+    "sobRemain": "quedan",
+    "sobShort": "En la app había {have} g y estas porciones llevan unos {need} g. Si usaste otras sobras sin anotar, escribe lo que queda y guarda.",
+    "sobSave": "Guardar",
+    "needCookSob": "Elige quién lo hizo."
   },
   "DeepClean": {
     "tab": "Limpieza Profunda",

@@ -100,28 +100,33 @@ export default function CleaningHistorySheet({ rawId, rawName, locale, onClose }
                                         <td style={{ ...td, fontWeight: 600, whiteSpace: 'nowrap' }}>{dateFmt.format(new Date(r.createdAt))}</td>
                                         <td style={td}>{r.cookNames ?? '—'}</td>
                                         <td style={{ ...td, fontWeight: r.pieceNumber != null ? 700 : 400 }}>{r.pieceNumber != null ? `#${r.pieceNumber}` : r.rawUnits != null ? fmt(r.rawUnits, 0) : '—'}</td>
-                                        <td style={td}>{fmt(r.rawWeightLb)}</td>
-                                        <td style={td}>{fmt(r.wasteWeightLb)}</td>
+                                        <td style={td}>{r.rawWeightLb > 0 ? fmt(r.rawWeightLb) : '—'}</td>
+                                        <td style={td}>{r.rawWeightLb > 0 ? fmt(r.wasteWeightLb) : '—'}</td>
                                         <td style={td}>
                                             {r.outputs.filter(o => !o.isWaste && o.qty > 0).map(o => `${fmt(o.qty, 0)} ${display(o)}`).join(' · ') || '—'}
-                                            {r.outputs.some(o => o.leftoverG > 0) && (
+                                            {r.rawWeightLb > 0 && r.outputs.some(o => o.leftoverG > 0) && (
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                                                     {t('leftoverBy', { list: r.outputs.filter(o => o.leftoverG > 0).map(o => `${Math.round(o.leftoverG)} g ${display(o)}`).join(' · ') })}
                                                 </div>
                                             )}
+                                            {!(r.rawWeightLb > 0) && r.outputs.some(o => Math.abs(o.leftoverG) >= 0.5) && (
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                                                    {t('leftoverMove', { list: r.outputs.filter(o => Math.abs(o.leftoverG) >= 0.5).map(o => `${o.leftoverG > 0 ? '+' : '−'}${Math.round(Math.abs(o.leftoverG))} g ${display(o)}`).join(' · ') })}
+                                                </div>
+                                            )}
                                         </td>
                                         <td style={{ ...td, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                            {fmt(r.yieldMinPct, 0) === fmt(r.yieldMaxPct, 0) ? fmt(r.yieldPct, 0) : `${fmt(r.yieldMinPct, 0)}–${fmt(r.yieldMaxPct, 0)}`}%
+                                            {!(r.rawWeightLb > 0) ? '—' : <>{fmt(r.yieldMinPct, 0) === fmt(r.yieldMaxPct, 0) ? fmt(r.yieldPct, 0) : `${fmt(r.yieldMinPct, 0)}–${fmt(r.yieldMaxPct, 0)}`}%</>}
                                         </td>
                                         <td style={td}>
-                                            <FlagChip flag={r.flag} unaccountedLb={r.unaccountedMinLb} t={t} />
-                                            {r.flag === 'OK' && Math.abs(r.unaccountedMaxLb - r.unaccountedMinLb) >= 0.01 && (
+                                            {r.rawWeightLb > 0 ? <FlagChip flag={r.flag} unaccountedLb={r.unaccountedMinLb} t={t} /> : t('todayLeftovers')}
+                                            {r.rawWeightLb > 0 && r.flag === 'OK' && Math.abs(r.unaccountedMaxLb - r.unaccountedMinLb) >= 0.01 && (
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4, whiteSpace: 'nowrap' }}>
                                                     {t('unaccountedRange', { min: fmt(Math.max(0, r.unaccountedMinLb), 2), max: fmt(Math.max(0, r.unaccountedMaxLb), 2) })}
                                                 </div>
                                             )}
                                             {[
-                                                r.carryInLb >= 0.005 ? t('looseUsed', { g: Math.round(r.carryInLb * 453.59237) }) : null,
+                                                r.rawWeightLb > 0 && r.carryInLb >= 0.005 ? t('looseUsed', { g: Math.round(r.carryInLb * 453.59237) }) : null,
                                                 r.carryOutLb >= 0.005 && !r.outputs.some(o => o.leftoverG > 0) ? t('looseLeft', { g: Math.round(r.carryOutLb * 453.59237) }) : null,
                                                 Math.abs(r.countLb) >= 0.005 ? t('looseCorrection', { g: `${r.countLb > 0 ? '+' : '−'}${Math.round(Math.abs(r.countLb) * 453.59237)}` }) : null,
                                             ].filter(Boolean).map((line, i) => (

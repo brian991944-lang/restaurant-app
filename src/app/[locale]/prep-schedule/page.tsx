@@ -164,6 +164,7 @@ export default function PrepSchedulePage() {
         return factor ? Number((typed * factor).toFixed(3)) : typed;
     };
     const [cleaningRawId, setCleaningRawId] = useState<string | null>(null); // Hoja de limpieza open for this raw
+    const [cleaningView, setCleaningView] = useState<'bola' | 'sobras'>('bola');
     // Etiquetas offered right after work is completed. A queue: a Hoja de limpieza finishes several products at once.
     const [labelQueue, setLabelQueue] = useState<{ ingredientId: string; name: string; cookNames: string; quantity?: string; fridgeOnly?: boolean; thawedQty?: number; afterCompletion?: boolean; initialStorage?: 'FRIDGE' | 'FREEZER' }[]>([]);
     const [completionCooks, setCompletionCooks] = useState<string[]>([]);
@@ -764,9 +765,14 @@ export default function PrepSchedulePage() {
                                                     )}
                                                     {task.cleaningRawId && isTodayList ? (
                                                         /* Several bolas a day: the sheet opens again to log the next one; each bola is undone from its list. */
-                                                        <button onClick={() => setCleaningRawId(task.cleaningRawId!)} className="btn-primary" style={{ padding: '0.4rem 0.7rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                                        <button onClick={() => { setCleaningView('bola'); setCleaningRawId(task.cleaningRawId!); }} className="btn-primary" style={{ padding: '0.4rem 0.7rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
                                                             {t('Limpieza.addBola')}
                                                         </button>
+                                                        <button onClick={() => { setCleaningView('sobras'); setCleaningRawId(task.cleaningRawId!); }} style={{ padding: '0.4rem 0.7rem', fontSize: '0.85rem', whiteSpace: 'nowrap', background: 'transparent', border: '1px solid var(--accent-primary)', borderRadius: '8px', color: 'var(--accent-primary)', fontFamily: 'inherit', cursor: 'pointer' }}>
+                                                            {t('Limpieza.useLeftovers')}
+                                                        </button>
+                                                        </div>
                                                     ) : (
                                                     <button onClick={() => handleUndoTask(task)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                         <span className="hide-on-tablet">{t('PrepSchedule.undo_btn')}</span>
@@ -777,7 +783,7 @@ export default function PrepSchedulePage() {
                                             ) : (
                                                 <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                                                     <button onClick={() => {
-                                                    if (task.cleaningRawId) { setCleaningRawId(task.cleaningRawId); return; }
+                                                    if (task.cleaningRawId) { setCleaningView('bola'); setCleaningRawId(task.cleaningRawId); return; }
                                                     if (task.isDeepClean) { setDeepCleanCandidate(task); return; }
                                                     // The prepared amount is asked in the popup, starting blank every time.
                                                     setActuals(prev => { const n = { ...prev }; delete n[task.ingredientId]; return n; });
@@ -2305,6 +2311,7 @@ export default function PrepSchedulePage() {
             {cleaningRawId && (
                 <CleaningSheet
                     rawId={cleaningRawId}
+                    initialView={cleaningView}
                     locale={locale === 'es' ? 'es' : 'en'}
                     onClose={() => setCleaningRawId(null)}
                     onChanged={() => loadDataForTab('morning')}

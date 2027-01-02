@@ -3,7 +3,7 @@
 import prisma from '@/lib/prisma';
 import { unstable_noStore as noStore } from 'next/cache';
 import { revalidatePath } from 'next/cache';
-import { getBusinessDate, getBusinessDayOfWeek, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/lib/businessDay';
+import { getBusinessDate, getBusinessDayOfWeek, getBusinessDayWindowUtc, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/lib/businessDay';
 import { isDeepCleanCategory } from '@/lib/deepClean';
 
 export interface PrepTask {
@@ -136,12 +136,13 @@ export async function getDailyPrepTasks(targetDate: Date): Promise<PrepTask[]> {
 
         // Hoja de limpieza: product id → the raw whose sheet closes its task, and
         // today's sessions so a session-closed task undoes as a whole.
+        const sessionDay = getBusinessDayWindowUtc(businessDate); // 5 AM to 5 AM: bolas cleaned after midnight count tonight
         const [cleaningRaws, todaySessions] = await Promise.all([
             prisma.ingredient.findMany({
                 where: { cleaningMode: true, isActive: true },
                 select: { id: true, name: true, nameEs: true, prepItems: { where: { type: 'PROCESSED' }, select: { id: true } } },
             }),
-            prisma.cleaningSession.findMany({ where: { createdAt: { gte: startOfDay, lte: endOfDay } }, select: { id: true, assignmentIds: true } }),
+            prisma.cleaningSession.findMany({ where: { createdAt: { gte: sessionDay.start, lte: sessionDay.end } }, select: { id: true, assignmentIds: true } }),
         ]);
         const cleaningByProduct = new Map<string, { id: string; name: string; nameEs: string | null }>();
         for (const r of cleaningRaws) for (const p of r.prepItems) cleaningByProduct.set(p.id, { id: r.id, name: r.name, nameEs: r.nameEs });

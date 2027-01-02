@@ -1,11 +1,12 @@
 'use server';
 
 import prisma from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { isAdminSession } from '@/lib/adminGuard';
 import { getConversionFactor } from '@/lib/conversion';
 import { isWeightMetric } from '@/lib/purchaseUnits';
-import { getBusinessDate, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/lib/businessDay';
+import { getBusinessDate, getBusinessDayWindowUtc, getScheduleAnchorUtc, getScheduleWindowUtc } from '@/lib/businessDay';
 import { getRecentPurchaseWeights } from '@/app/actions/purchases';
 import { bandFor, computeCleaning, type CleaningMath } from '@/lib/cleaningMath';
 
@@ -26,6 +27,11 @@ import { bandFor, computeCleaning, type CleaningMath } from '@/lib/cleaningMath'
 // inventory card; the count adjusts raw stock (LOOSE_COUNT) and the history
 // attributes it to that business day's cleaning — a leftover lowers that ball's
 // unaccounted, a leftover used up the next day raises the next ball's raw.
+// Sobras por corte: the leftovers each bola leaves ("sobró") add up per product,
+// across bolas and days. completeLeftoverPortions builds portions from that pool.
+// It is saved as a CleaningSession with no bola (rawWeightLb = 0): qty = portions
+// made, leftoverG = the change in the pool (negative when meat was used), so the
+// pool is always the sum of leftoverG and undoing any row puts its grams back.
 
 type Fail = { success: false; error: string };
 const fail = (error: string): Fail => ({ success: false, error });
@@ -55,6 +61,8 @@ export interface CleaningProduct {
     portionMinG: number | null; portionMaxG: number | null;
     /** The task (type PREP/TASK) under this product that the sheet closes, when one exists. */
     taskIngredientId: string | null;
+    /** Leftover of this cut kept right now, from every bola (g). */
+    leftoverG: number;
 }
 
 export interface CleaningContext {
@@ -78,10 +86,92 @@ export interface CleaningContext {
 export interface CleaningTodayRow {
     id: string; createdAt: string; rawWeightLb: number; wasteWeightLb: number; cookNames: string | null;
     pieceNumber: number | null;
-    outputs: { name: string; nameEs: string | null; qty: number }[];
+    /** Not a bola: portions built from leftovers, or a corrected leftover count. leftoverG is then the change. */
+    fromLeftovers: boolean;
+    outputs: { name: string; nameEs: string | null; qty: number; leftoverG: number }[];
 }
 
 const GRAMS_PER_LB = 453.59237;
+
+/** Leftovers from before this moment were used without being logged, so they don't count. */
+const LEFTOVER_POOL_START = new Date('2027-01-02T09:00:00Z');
+
+/** Grams of leftover kept per product right now (fridge), over every bola since the pool started. */
+async function leftoverPool(db: Pick<Prisma.TransactionClient, 'cleaningSession'>, rawIngredientId: string, exceptSessionId?: string): Promise<Map<string, number>> {
+    const sessions = await db.cleaningSession.findMany({
+        where: { rawIngredientId, createdAt: { gte: LEFTOVER_POOL_START }, ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}) },
+        orderBy: { createdAt: 'asc' },
+        select: { rawWeightLb: true, carryInLb: true, outputs: { where: { isWaste: false }, select: { ingredientId: true, leftoverG: true } } },
+    });
+    const pool = new Map<string, number>();
+    for (const s of sessions) {
+        // "Usé la carne suelta en esta bola" takes everything that was kept.
+        if (s.rawWeightLb > 0 && s.carryInLb > 0) pool.clear();
+        for (const o of s.outputs) pool.set(o.ingredientId, (pool.get(o.ingredientId) ?? 0) + o.leftoverG);
+    }
+    return pool;
+}
+
+/**
+ * Adds portions to today's task of a product: to the one already completed today
+ * (several bolas a day), or closes the open one, or creates it done.
+ */
+async function addToTodayTask(tx: Prisma.TransactionClient, a: {
+    taskIngredientId: string; qty: number; cooks: { id: string }[]; anyCookId: string | null; now: Date;
+}): Promise<string> {
+    const businessDate = getBusinessDate(a.now);
+    const { start, end } = getScheduleWindowUtc(businessDate);
+    // Another bola today already closed this task: add this bola's portions to it
+    // (several bolas a day; each session keeps its own portions for undo).
+    const doneToday = await tx.prepAssignment.findFirst({
+        where: { ingredientId: a.taskIngredientId, completed: true, schedule: { date: { gte: start, lte: end } } },
+        orderBy: { id: 'asc' },
+    });
+    if (doneToday) {
+        await tx.prepAssignment.update({ where: { id: doneToday.id }, data: { portionsActual: (doneToday.portionsActual ?? 0) + a.qty, completedAt: a.now } });
+        await tx.prepAssignmentCompletedBy.createMany({ data: a.cooks.map(c => ({ assignmentId: doneToday.id, userId: c.id })), skipDuplicates: true });
+        return doneToday.id;
+    }
+    const open = await tx.prepAssignment.findFirst({
+        where: { ingredientId: a.taskIngredientId, completed: false, schedule: { date: { gte: start, lte: end } } },
+        orderBy: { id: 'asc' },
+    });
+    let assignmentId: string;
+    if (open) {
+        await tx.prepAssignment.update({ where: { id: open.id }, data: { portionsActual: a.qty, completed: true, completedAt: a.now } });
+        assignmentId = open.id;
+    } else {
+        if (!a.anyCookId) throw new Error('ANY_COOK_MISSING');
+        const schedule = await tx.schedule.findFirst({ where: { date: { gte: start, lte: end } }, select: { id: true } })
+            ?? await tx.schedule.create({ data: { date: getScheduleAnchorUtc(businessDate), createdBy: 'System (Hoja de limpieza)', assignedTo: 'MorningCrew' }, select: { id: true } });
+        const created = await tx.prepAssignment.create({
+            data: { scheduleId: schedule.id, userId: a.anyCookId, ingredientId: a.taskIngredientId, portionsAssigned: 0, portionsActual: a.qty, completed: true, completedAt: a.now },
+        });
+        assignmentId = created.id;
+    }
+    await tx.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId } });
+    await tx.prepAssignmentCompletedBy.createMany({ data: a.cooks.map(c => ({ assignmentId, userId: c.id })), skipDuplicates: true });
+    return assignmentId;
+}
+
+/** Takes worked meat out of the raw stock, fridge first. Returns what really came off (raw at 0 may not go below). */
+async function takeRaw(tx: Prisma.TransactionClient, rawId: string, rawOut: number, allowNegative: boolean): Promise<number> {
+    const rawInv = await tx.inventory.upsert({
+        where: { ingredientId: rawId },
+        create: { ingredientId: rawId, frozenQty: 0, thawingQty: 0 },
+        update: {},
+    });
+    // Take from thawing first (meat being worked is out of the freezer), then frozen.
+    const takeThaw = Math.max(0, Math.min(rawInv.thawingQty, rawOut));
+    let takeFrozen = rawOut - takeThaw;
+    if (!allowNegative) takeFrozen = Math.min(takeFrozen, Math.max(0, rawInv.frozenQty));
+    await tx.inventory.update({
+        where: { id: rawInv.id },
+        data: { thawingQty: rawInv.thawingQty - takeThaw, frozenQty: rawInv.frozenQty - takeFrozen },
+    });
+    await tx.ingredient.update({ where: { id: rawId }, data: { unfrozenQuantity: rawInv.thawingQty - takeThaw } });
+    return takeThaw + takeFrozen;
+}
 
 /**
  * Whole balls left + the loose (unportioned) meat, in lb. Loose = raw stock in lb
@@ -117,6 +207,7 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
                 },
                 purchaseLines: { orderBy: { createdAt: 'desc' }, take: 1, select: { qty: true, unit: true, totalWeightLb: true, receipt: { select: { purchasedAt: true } } } },
                 cleaningSessions: {
+                    where: { rawWeightLb: { gt: 0 } }, // the last bola, not portions made from leftovers
                     orderBy: { createdAt: 'desc' }, take: 1,
                     select: {
                         createdAt: true, rawUnits: true, rawWeightLb: true, yieldPct: true, flag: true,
@@ -131,10 +222,12 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
 
         const stock = (inv: { frozenQty: number; thawingQty: number } | null) => (inv?.frozenQty ?? 0) + (inv?.thawingQty ?? 0);
         const mermaChild = raw.prepItems.find(p => isMerma(p.name)) ?? null;
+        const pool = await leftoverPool(prisma, raw.id);
         const products: CleaningProduct[] = raw.prepItems.filter(p => !isMerma(p.name)).map(p => ({
             id: p.id, name: p.name, nameEs: p.nameEs, portionWeightG: p.portionWeightG, yieldPercent: p.yieldPercent,
             portionMinG: p.portionMinG, portionMaxG: p.portionMaxG,
             stock: stock(p.inventory), taskIngredientId: p.prepItems[0]?.id ?? null,
+            leftoverG: Math.max(0, Math.round(pool.get(p.id) ?? 0)),
         }));
         if (products.length === 0) return fail(`${raw.name} no tiene productos (porciones) debajo.`);
 
@@ -147,14 +240,15 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
         const cooks = cookRows.map(c => ({ id: c.id, name: c.name ?? '—' }));
         const s = raw.cleaningSessions[0];
         const { pieces, looseLb } = await getPieceSummary(raw.id, raw.metric, stock(raw.inventory));
-        const win = getScheduleWindowUtc(getBusinessDate(new Date()));
+        // 5 AM to 5 AM: a bola cleaned after midnight still belongs to tonight's list.
+        const win = getBusinessDayWindowUtc(getBusinessDate(new Date()));
         const todayRows = await prisma.cleaningSession.findMany({
             where: { rawIngredientId: raw.id, createdAt: { gte: win.start, lte: win.end } },
             orderBy: { createdAt: 'desc' },
             select: {
                 id: true, createdAt: true, rawWeightLb: true, wasteWeightLb: true, cookNames: true,
                 rawPiece: { select: { number: true } },
-                outputs: { where: { isWaste: false, qty: { gt: 0 } }, select: { qty: true, ingredient: { select: { name: true, nameEs: true } } } },
+                outputs: { where: { isWaste: false, OR: [{ qty: { gt: 0 } }, { leftoverG: { not: 0 } }] }, select: { qty: true, leftoverG: true, ingredient: { select: { name: true, nameEs: true } } } },
             },
         });
         return {
@@ -178,7 +272,8 @@ export async function getCleaningContext(rawIngredientId: string): Promise<{ suc
                 today: todayRows.map(r => ({
                     id: r.id, createdAt: r.createdAt.toISOString(), rawWeightLb: r.rawWeightLb, wasteWeightLb: r.wasteWeightLb,
                     cookNames: r.cookNames, pieceNumber: r.rawPiece?.number ?? null,
-                    outputs: r.outputs.map(o => ({ name: o.ingredient.name, nameEs: o.ingredient.nameEs, qty: o.qty })),
+                    fromLeftovers: !(r.rawWeightLb > 0),
+                    outputs: r.outputs.map(o => ({ name: o.ingredient.name, nameEs: o.ingredient.nameEs, qty: o.qty, leftoverG: Math.round(o.leftoverG) })),
                 })),
             },
         };
@@ -267,8 +362,6 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
         const cookNames = cooks.map(c => c.name ?? '—').join(', ');
 
         const now = new Date();
-        const businessDate = getBusinessDate(now);
-        const { start, end } = getScheduleWindowUtc(businessDate);
 
         // The cook pressed Confirmar again after a save whose answer was lost: the same
         // sheet (same meat, weights and cooks) was saved moments ago. Don't count it twice.
@@ -290,27 +383,10 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
 
         const sessionId = await prisma.$transaction(async tx => {
             // 1. raw out
-            const rawInv = await tx.inventory.upsert({
-                where: { ingredientId: raw.id },
-                create: { ingredientId: raw.id, frozenQty: 0, thawingQty: 0 },
-                update: {},
-            });
-            // Take from thawing first (meat being worked is out of the freezer), then frozen.
-            const takeThaw = Math.max(0, Math.min(rawInv.thawingQty, rawOut));
-            let takeFrozen = rawOut - takeThaw;
-            if (!(rawRow?.allowNegativeStock ?? true)) takeFrozen = Math.min(takeFrozen, Math.max(0, rawInv.frozenQty));
-            await tx.inventory.update({
-                where: { id: rawInv.id },
-                data: { thawingQty: rawInv.thawingQty - takeThaw, frozenQty: rawInv.frozenQty - takeFrozen },
-            });
-            await tx.ingredient.update({ where: { id: raw.id }, data: { unfrozenQuantity: rawInv.thawingQty - takeThaw } });
-            await tx.inventoryTransaction.create({
-                data: { ingredientId: raw.id, type: 'CLEANING_RAW', qty: -rawOut, note: `Hoja de limpieza: ${piece ? `bola #${piece.number}, ` : ''}${input.rawWeightLb} lb crudo${carryInLb > 0 ? ` + ${Math.round(carryInLb * GRAMS_PER_LB)} g suelta` : ''}${carryOutLb > 0 ? ` − ${Math.round(carryOutLb * GRAMS_PER_LB)} g sobrante` : ''} (${cookNames})` },
-            });
+            const rawTaken = await takeRaw(tx, raw.id, rawOut, rawRow?.allowNegativeStock ?? true);
 
             // 2. products in + close their tasks for today
             const assignmentIds: string[] = [];
-            let schedule: { id: string } | null = null;
             for (const o of wanted) {
                 const p = byId.get(o.ingredientId)!;
                 await tx.inventory.upsert({
@@ -323,40 +399,7 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
                 });
 
                 if (!p.taskIngredientId) continue;
-                // Another bola today already closed this task: add this bola's portions to it
-                // (several bolas a day; each session keeps its own portions for undo).
-                const doneToday = await tx.prepAssignment.findFirst({
-                    where: { ingredientId: p.taskIngredientId, completed: true, schedule: { date: { gte: start, lte: end } } },
-                    orderBy: { id: 'asc' },
-                });
-                if (doneToday) {
-                    await tx.prepAssignment.update({ where: { id: doneToday.id }, data: { portionsActual: (doneToday.portionsActual ?? 0) + o.qty, completedAt: now } });
-                    await tx.prepAssignmentCompletedBy.createMany({ data: cooks.map(c => ({ assignmentId: doneToday.id, userId: c.id })), skipDuplicates: true });
-                    assignmentIds.push(doneToday.id);
-                    continue;
-                }
-                const open = await tx.prepAssignment.findFirst({
-                    where: { ingredientId: p.taskIngredientId, completed: false, schedule: { date: { gte: start, lte: end } } },
-                    orderBy: { id: 'asc' },
-                });
-                let assignmentId: string;
-                if (open) {
-                    await tx.prepAssignment.update({ where: { id: open.id }, data: { portionsActual: o.qty, completed: true, completedAt: now } });
-                    assignmentId = open.id;
-                } else {
-                    if (!anyCook) throw new Error('ANY_COOK_MISSING');
-                    if (!schedule) {
-                        schedule = await tx.schedule.findFirst({ where: { date: { gte: start, lte: end } }, select: { id: true } })
-                            ?? await tx.schedule.create({ data: { date: getScheduleAnchorUtc(businessDate), createdBy: 'System (Hoja de limpieza)', assignedTo: 'MorningCrew' }, select: { id: true } });
-                    }
-                    const created = await tx.prepAssignment.create({
-                        data: { scheduleId: schedule.id, userId: anyCook.id, ingredientId: p.taskIngredientId, portionsAssigned: 0, portionsActual: o.qty, completed: true, completedAt: now },
-                    });
-                    assignmentId = created.id;
-                }
-                await tx.prepAssignmentCompletedBy.deleteMany({ where: { assignmentId } });
-                await tx.prepAssignmentCompletedBy.createMany({ data: cooks.map(c => ({ assignmentId, userId: c.id })), skipDuplicates: true });
-                assignmentIds.push(assignmentId);
+                assignmentIds.push(await addToTodayTask(tx, { taskIngredientId: p.taskIngredientId, qty: o.qty, cooks, anyCookId: anyCook?.id ?? null, now }));
             }
 
             // 3. merma in
@@ -400,6 +443,11 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
                 select: { id: true },
             });
 
+            // The raw movement carries the session id, so undo returns exactly what came off.
+            await tx.inventoryTransaction.create({
+                data: { ingredientId: raw.id, type: 'CLEANING_RAW', qty: -rawTaken, note: `Hoja de limpieza: ${piece ? `bola #${piece.number}, ` : ''}${input.rawWeightLb} lb crudo${carryInLb > 0 ? ` + ${Math.round(carryInLb * GRAMS_PER_LB)} g suelta` : ''}${carryOutLb > 0 ? ` − ${Math.round(carryOutLb * GRAMS_PER_LB)} g sobrante` : ''} (${cookNames}) [${session.id}]` },
+            });
+
             // 5. the ball is used (guarded: two tablets can't clean the same ball)
             if (piece) {
                 const taken = await tx.rawPiece.updateMany({
@@ -416,6 +464,123 @@ export async function completeCleaningSession(input: CleaningInput): Promise<{ s
     } catch (e: any) {
         console.error('Error saving cleaning session:', e);
         if (e.message === 'PIECE_TAKEN') return fail('Esa bola ya se limpió. Elige otra.');
+        return fail(e.message === 'ANY_COOK_MISSING' ? 'Falta el usuario "Any Cook" del sistema.' : e.message);
+    }
+}
+
+// ───────────────────────── porciones con sobras de varias bolas ─────────────────────────
+
+export interface LeftoverInput {
+    rawIngredientId: string;
+    /** Per product: portions built from leftovers (0 = only correcting the grams), the grams the sheet showed, and the grams that remain on the scale. */
+    rows: { ingredientId: string; qty: number; shownG: number; remainingG: number }[];
+    cookIds: string[];
+}
+
+/**
+ * Builds portions out of the leftovers of any number of bolas. What remains on
+ * the scale is the truth: the pool moves to remainingG even if the cook also
+ * used leftovers that were never logged.
+ */
+export async function completeLeftoverPortions(input: LeftoverInput): Promise<{ success: true; sessionId: string } | Fail> {
+    try {
+        const rows = (input?.rows ?? []).map(r => ({ ingredientId: r.ingredientId, qty: Number(r.qty), shownG: Number(r.shownG), remainingG: Math.round(Number(r.remainingG)) }));
+        if (rows.some(r => !Number.isInteger(r.qty) || r.qty < 0 || r.qty > 500 || !(r.remainingG >= 0) || r.remainingG > 50000)) return fail('Revisa las porciones y los gramos.');
+        if (!input.cookIds?.length) return fail('Elige quién lo hizo.');
+
+        const raw = await prisma.ingredient.findUnique({
+            where: { id: input.rawIngredientId },
+            select: {
+                id: true, name: true, metric: true, cleaningMode: true, allowNegativeStock: true,
+                prepItems: {
+                    where: { type: 'PROCESSED', isActive: true },
+                    select: {
+                        id: true, name: true, nameEs: true, portionWeightG: true, portionMinG: true, portionMaxG: true,
+                        prepItems: { where: { type: { in: ['PREP', 'TASK'] }, isActive: true }, orderBy: { name: 'asc' }, select: { id: true }, take: 1 },
+                    },
+                },
+            },
+        });
+        if (!raw?.cleaningMode) return fail('Este ingrediente no tiene hoja de limpieza.');
+        const factor = lbToMetric(raw.metric);
+        if (!factor) return fail(`${raw.name} no se mide por peso.`);
+        const byId = new Map(raw.prepItems.filter(p => !isMerma(p.name)).map(p => [p.id, p]));
+        for (const r of rows) if (!byId.has(r.ingredientId)) return fail('Producto desconocido en la hoja.');
+
+        const cooks = await prisma.user.findMany({ where: { id: { in: input.cookIds } }, select: { id: true, name: true } });
+        if (cooks.length === 0) return fail('Elige quién lo hizo.');
+        const cookNames = cooks.map(c => c.name ?? '—').join(', ');
+        const anyCook = await prisma.user.findFirst({ where: { email: 'anycook@system.local' }, select: { id: true } });
+        const now = new Date();
+
+        const sessionId = await prisma.$transaction(async tx => {
+            // One save at a time per raw: two tablets can't use the same grams.
+            await tx.$queryRaw`SELECT id FROM "Ingredient" WHERE id = ${raw.id} FOR UPDATE`;
+            const pool = await leftoverPool(tx, raw.id);
+            const inPool = (id: string) => Math.max(0, Math.round(pool.get(id) ?? 0));
+            const changed = rows
+                .map(r => ({ ...r, deltaG: r.remainingG - (pool.get(r.ingredientId) ?? 0) }))
+                .filter(r => r.qty > 0 || Math.abs(r.deltaG) >= 0.5);
+
+            // Guardar pressed again after a save whose answer was lost: it already counts.
+            const recent = await tx.cleaningSession.findFirst({
+                where: { rawIngredientId: raw.id, rawWeightLb: 0, cookNames, createdAt: { gte: new Date(now.getTime() - RETRY_WINDOW_MS) } },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true, outputs: { select: { ingredientId: true, qty: true } } },
+            });
+            if (rows.some(r => inPool(r.ingredientId) !== Math.round(r.shownG))) {
+                const sameSave = recent && rows.every(r => inPool(r.ingredientId) === r.remainingG && (recent.outputs.find(o => o.ingredientId === r.ingredientId)?.qty ?? 0) === r.qty);
+                if (sameSave) return recent.id;
+                throw new Error('LEFTOVERS_MOVED');
+            }
+            if (changed.length === 0) throw new Error('NOTHING_CHANGED');
+
+            const made = changed.filter(r => r.qty > 0);
+            const gramsOf = (pick: (p: { portionWeightG: number; portionMinG: number | null; portionMaxG: number | null }) => number) =>
+                made.reduce((a, r) => a + r.qty * pick(byId.get(r.ingredientId)!), 0);
+            const madeLb = gramsOf(p => p.portionWeightG) / GRAMS_PER_LB;
+
+            const assignmentIds: string[] = [];
+            for (const r of made) {
+                const p = byId.get(r.ingredientId)!;
+                await tx.inventory.upsert({
+                    where: { ingredientId: p.id },
+                    create: { ingredientId: p.id, frozenQty: r.qty, thawingQty: 0 },
+                    update: { frozenQty: { increment: r.qty } },
+                });
+                await tx.inventoryTransaction.create({
+                    data: { ingredientId: p.id, type: 'PREP_COMPLETE', qty: r.qty, note: `Hoja de limpieza: ${r.qty} porciones con sobras de varias bolas` },
+                });
+                if (p.prepItems[0]) assignmentIds.push(await addToTodayTask(tx, { taskIngredientId: p.prepItems[0].id, qty: r.qty, cooks, anyCookId: anyCook?.id ?? null, now }));
+            }
+
+            const session = await tx.cleaningSession.create({
+                data: {
+                    rawIngredientId: raw.id, rawUnits: null, rawWeightLb: 0, wasteWeightLb: 0,
+                    producedWeightLb: madeLb,
+                    producedMinLb: gramsOf(p => p.portionMinG ?? p.portionWeightG) / GRAMS_PER_LB,
+                    producedMaxLb: gramsOf(p => p.portionMaxG ?? p.portionWeightG) / GRAMS_PER_LB,
+                    yieldPct: 100, unaccountedLb: 0, carryInLb: madeLb, carryOutLb: 0, flag: 'OK',
+                    cookNames, assignmentIds,
+                    outputs: { create: changed.map(r => ({ ingredientId: r.ingredientId, qty: r.qty, portionWeightG: byId.get(r.ingredientId)!.portionWeightG, isWaste: false, leftoverG: r.deltaG })) },
+                },
+                select: { id: true },
+            });
+            if (madeLb > 0) {
+                const taken = await takeRaw(tx, raw.id, madeLb * factor, raw.allowNegativeStock);
+                await tx.inventoryTransaction.create({
+                    data: { ingredientId: raw.id, type: 'CLEANING_RAW', qty: -taken, note: `Porciones con sobras: ${Math.round(madeLb * GRAMS_PER_LB)} g (${cookNames}) [${session.id}]` },
+                });
+            }
+            return session.id;
+        }, { maxWait: 10000, timeout: 30000 });
+
+        revalidate();
+        return { success: true, sessionId };
+    } catch (e: any) {
+        console.error('Error saving leftover portions:', e);
+        if (e.message === 'LEFTOVERS_MOVED') return fail('Las sobras cambiaron mientras tanto. Ya se actualizaron: revísalas y guarda otra vez.');
+        if (e.message === 'NOTHING_CHANGED') return fail('No cambió nada: pon las porciones que armaste o los gramos que quedan.');
         return fail(e.message === 'ANY_COOK_MISSING' ? 'Falta el usuario "Any Cook" del sistema.' : e.message);
     }
 }
@@ -477,7 +642,19 @@ export async function undoCleaningSession(sessionId: string): Promise<{ success:
         });
         if (!session) return { success: true }; // already undone
         const rawFactor = lbToMetric(session.rawIngredient.metric) ?? 1;
-        const rawBack = effectiveRaw(session) * rawFactor;
+        // What this session really took from raw (sessions saved before that was noted: the math).
+        const rawMove = await prisma.inventoryTransaction.findFirst({
+            where: { ingredientId: session.rawIngredientId, type: 'CLEANING_RAW', createdAt: { gte: new Date(session.createdAt.getTime() - 60 * 60 * 1000) }, note: { contains: `[${session.id}]` } },
+            select: { qty: true },
+        });
+        const rawBack = rawMove ? Math.abs(rawMove.qty) : effectiveRaw(session) * rawFactor;
+
+        // Its leftovers were already made into portions: that has to be undone first,
+        // or the kept grams would stop matching the portions.
+        const without = await leftoverPool(prisma, session.rawIngredientId, session.id);
+        if (session.createdAt >= LEFTOVER_POOL_START && session.outputs.some(o => !o.isWaste && o.leftoverG > 0 && (without.get(o.ingredientId) ?? 0) < -0.5)) {
+            return fail('Las sobras de esta bola ya se usaron. Deshaz primero «Con sobras» y después la bola.');
+        }
 
         await prisma.$transaction(async tx => {
             const rawInv = await tx.inventory.upsert({
@@ -495,8 +672,9 @@ export async function undoCleaningSession(sessionId: string): Promise<{ success:
                 const inv = await tx.inventory.findUnique({ where: { ingredientId: o.ingredientId } });
                 if (inv) {
                     // Portions leave the freezer first, then the fridge; never below 0 (sales may have used them).
-                    const fromFrozen = Math.min(inv.frozenQty, qty);
-                    const fromThaw = Math.min(inv.thawingQty, qty - fromFrozen);
+                    // Already below 0 (sales ahead of the count): just take these portions off again.
+                    const fromFrozen = inv.frozenQty < 0 ? qty : Math.min(inv.frozenQty, qty);
+                    const fromThaw = Math.max(0, Math.min(inv.thawingQty, qty - fromFrozen));
                     await tx.inventory.update({ where: { id: inv.id }, data: { frozenQty: inv.frozenQty - fromFrozen, thawingQty: inv.thawingQty - fromThaw } });
                 }
                 await tx.inventoryTransaction.create({

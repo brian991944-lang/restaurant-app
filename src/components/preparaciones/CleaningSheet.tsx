@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { getCleaningContext, completeCleaningSession, undoCleaningSession, type CleaningContext } from '@/app/actions/cleaning';
+import { getCleaningContext, completeCleaningSession, completeLeftoverPortions, undoCleaningSession, type CleaningContext } from '@/app/actions/cleaning';
 import { computeCleaning, type CleaningFlag } from '@/lib/cleaningMath';
 import { withTimeout, logPrepFailure, failureReason } from '@/lib/prepTaskClient';
 
@@ -21,6 +21,8 @@ interface Props {
     onDone: (produced: { ingredientId: string; name: string; qty: number }[], cookNames: string) => void;
     /** Called after a bola of today is undone from the sheet, so the page reloads its tasks. */
     onChanged?: () => void;
+    /** 'sobras' opens straight on "Armar porciones con sobras", without the bola steps. */
+    initialView?: 'bola' | 'sobras';
 }
 
 const G_PER_LB = 453.59237;
@@ -33,7 +35,7 @@ const saveUnit = (key: string, v: WUnit) => { try { localStorage.setItem(key, v)
 
 const fmt = (n: number, d = 1) => Number(n.toFixed(d)).toString();
 
-export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onClose, onDone, onChanged }: Props) {
+export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onClose, onDone, onChanged, initialView = 'bola' }: Props) {
     const t = useTranslations('Limpieza');
     const [ctx, setCtx] = useState<CleaningContext | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -58,6 +60,11 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
     const [left, setLeft] = useState<Record<string, string>>({});
     // Loose meat from before goes into this ball unless the cook unticks it.
     const [useLoose, setUseLoose] = useState(true);
+
+    // Porciones con sobras: portions built per cut, and the grams that remain (blank = what the math gives).
+    const [view, setView] = useState<'bola' | 'sobras'>(initialView);
+    const [sobQty, setSobQty] = useState<Record<string, number>>({});
+    const [sobLeft, setSobLeft] = useState<Record<string, string>>({});
 
     const [reload, setReload] = useState(0);
     useEffect(() => {
@@ -169,6 +176,47 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
         );
     };
 
+    /** Grams that should remain of a cut after the portions picked. */
+    const sobExpected = (p: CleaningContext['products'][number]) => Math.max(0, Math.round(p.leftoverG - (sobQty[p.id] ?? 0) * p.portionWeightG));
+    const sobRemaining = (p: CleaningContext['products'][number]) => {
+        const v = parseFloat(sobLeft[p.id] ?? '');
+        return v >= 0 ? Math.round(v) : sobExpected(p);
+    };
+    const sobChanged = !!ctx && ctx.products.some(p => (sobQty[p.id] ?? 0) > 0 || sobRemaining(p) !== p.leftoverG);
+    const sobReady = sobChanged && cooks.length > 0;
+
+    const saveSobras = async () => {
+        if (!ctx || !sobReady || busy) return;
+        setBusy(true);
+        setError(null);
+        const refresh = () => { setSobQty({}); setSobLeft({}); setReload(r => r + 1); onChanged?.(); };
+        let res: Awaited<ReturnType<typeof completeLeftoverPortions>>;
+        try {
+            // Guardar again after a lost answer is safe: the server counts the same save once.
+            res = await withTimeout(completeLeftoverPortions({
+                rawIngredientId: ctx.raw.id,
+                rows: ctx.products.map(p => ({ ingredientId: p.id, qty: sobQty[p.id] ?? 0, shownG: p.leftoverG, remainingG: sobRemaining(p) })),
+                cookIds: cooks,
+            }), 30_000);
+        } catch (e) {
+            console.error('completeLeftoverPortions failed', e);
+            logPrepFailure('limpieza-sobras', failureReason(e));
+            setBusy(false);
+            setError(`${t('err_connection')} (${failureReason(e)})`);
+            refresh();
+            return;
+        }
+        setBusy(false);
+        if (!res.success) { setError(res.error); setReload(r => r + 1); return; }
+        const made = ctx.products.filter(p => (sobQty[p.id] ?? 0) > 0);
+        // Only the grams were corrected, or a bola is half written below: stay on the sheet.
+        if (made.length === 0 || rawLb > 0 || anyPortion) { refresh(); setView('bola'); return; }
+        onDone(
+            made.map(p => ({ ingredientId: p.id, name: display(p), qty: sobQty[p.id] })),
+            cooks.map(id => ctx.cooks.find(c => c.id === id)?.name).filter(Boolean).join(', '),
+        );
+    };
+
     // ── styles ──
     const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '1rem', overflowY: 'auto' };
     const card: React.CSSProperties = { background: 'var(--bg-primary)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '18px', padding: '1.25rem 1.25rem 1rem', width: '100%', maxWidth: '620px', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontFamily: 'inherit' };
@@ -219,6 +267,25 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
     })();
     const flagText = math?.flag === 'LOW' ? t('lowYield') : math?.flag === 'HIGH' && math.unaccountedMaxLb >= -math.toleranceLb ? t('highYield') : '';
 
+    const cookPicker = ctx && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={sub}>{t('cooks')}</span>
+            {ctx.cooks.map(c => {
+                const on = cooks.includes(c.id);
+                return (
+                    <button key={c.id} type="button" onClick={() => setCooks(prev => on ? prev.filter(id => id !== c.id) : [...prev, c.id])}
+                        style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, border: on ? '1px solid rgba(16,185,129,0.5)' : '1px solid var(--border)', background: on ? 'rgba(16,185,129,0.12)' : 'transparent', color: on ? 'var(--success)' : 'var(--text-secondary)', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>
+                        {on ? '✓ ' : ''}{c.name}
+                    </button>
+                );
+            })}
+        </div>
+    );
+    // Bolas are numbered by themselves; portions made with leftovers sit between them without a number.
+    const bolas = ctx ? [...ctx.today].reverse().filter(b => !b.fromLeftovers) : [];
+    const bolasToday = bolas.length;
+    const bolaNumber = new Map(bolas.map((b, i) => [b.id, i + 1]));
+
     return (
         <div style={overlay} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
             <div style={card} role="dialog" aria-modal="true">
@@ -237,16 +304,18 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
 
                 {ctx && ctx.today.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0.6rem 0 0.8rem', borderTop: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: '1rem', fontWeight: 600 }}>{t('todayTitle', { count: ctx.today.length })}</div>
-                        {[...ctx.today].reverse().map((b, i) => (
+                        <div style={{ fontSize: '1rem', fontWeight: 600 }}>{t('todayTitle', { count: bolasToday })}</div>
+                        {[...ctx.today].reverse().map(b => (
                             <div key={b.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '0.5rem 0.75rem', borderRadius: 12, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
                                 <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                                     <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>
-                                        {t('todayBola', { n: i + 1 })} · {w(b.rawWeightLb)}
+                                        {b.fromLeftovers ? t('todayLeftovers') : `${t('todayBola', { n: bolaNumber.get(b.id) ?? 1 })} · ${w(b.rawWeightLb)}`}
                                         <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}> · {new Date(b.createdAt).toLocaleTimeString(locale === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' })}</span>
                                     </div>
                                     <div style={sub}>
-                                        {b.outputs.map(o => `${display(o)} ${fmt(o.qty, 0)}`).join(' · ')}
+                                        {b.outputs.filter(o => o.qty > 0).map(o => `${display(o)} ${fmt(o.qty, 0)}`).join(' · ')}
+                                        {!b.fromLeftovers && b.outputs.some(o => o.leftoverG > 0) ? ` · ${t('leftoverBy', { list: b.outputs.filter(o => o.leftoverG > 0).map(o => `${o.leftoverG} g ${display(o)}`).join(', ') })}` : ''}
+                                        {b.fromLeftovers ? `${b.outputs.some(o => o.qty > 0) ? ' · ' : ''}${t('leftoverMove', { list: b.outputs.filter(o => o.leftoverG !== 0).map(o => `${o.leftoverG > 0 ? '+' : '−'}${Math.abs(o.leftoverG)} g ${display(o)}`).join(', ') })}` : ''}
                                         {b.wasteWeightLb > 0 ? ` · ${t('todayWaste', { w: w(b.wasteWeightLb) })}` : ''}
                                         {b.cookNames ? ` · ${b.cookNames}` : ''}
                                     </div>
@@ -256,7 +325,7 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                         <button type="button" onClick={() => setConfirmUndo(null)} disabled={!!undoing}
                                             style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '0.85rem', cursor: 'pointer' }}>{t('cancel')}</button>
                                         <button type="button" onClick={() => undoBola(b.id)} disabled={!!undoing}
-                                            style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: 'none', background: 'var(--danger)', color: '#fff', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>{undoing === b.id ? t('saving') : t('todayUndoConfirm')}</button>
+                                            style={{ minHeight: 40, padding: '0 0.8rem', borderRadius: 10, border: 'none', background: 'var(--danger)', color: '#fff', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>{undoing === b.id ? t('saving') : t(b.fromLeftovers ? 'todayUndoLeftovers' : 'todayUndoConfirm')}</button>
                                     </div>
                                 ) : (
                                     <button type="button" onClick={() => setConfirmUndo(b.id)} disabled={!!undoing}
@@ -264,11 +333,71 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                 )}
                             </div>
                         ))}
-                        <div style={{ fontSize: '0.95rem', fontWeight: 600, paddingTop: 4, color: 'var(--accent-primary)' }}>{t('todayNext', { n: ctx.today.length + 1 })}</div>
                     </div>
                 )}
 
-                {ctx && (<>
+                {ctx && view === 'bola' && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '0.6rem 0', borderTop: '1px solid var(--border)' }}>
+                        <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                            <div style={{ fontSize: '1rem', fontWeight: 600 }}>{t('sobTitle')}</div>
+                            <div style={sub}>{ctx.products.some(p => p.leftoverG > 0) ? ctx.products.filter(p => p.leftoverG > 0).map(p => `${display(p)} ${p.leftoverG} g`).join(' · ') : t('sobNone')}</div>
+                        </div>
+                        <button type="button" onClick={() => { setError(null); setView('sobras'); }}
+                            style={{ minHeight: 44, padding: '0 0.9rem', borderRadius: 12, border: '1px solid var(--accent-primary)', background: 'transparent', color: 'var(--accent-primary)', fontFamily: 'inherit', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer' }}>{t('sobOpen')}</button>
+                    </div>
+                )}
+
+                {ctx && view === 'sobras' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.8rem 0', borderTop: '1px solid var(--border)' }}>
+                        <div><div style={{ fontSize: '1rem', fontWeight: 600 }}>{t('sobOpen')}</div><div style={sub}>{t('sobHint')}</div></div>
+                        {ctx.products.map(p => {
+                            const n = sobQty[p.id] ?? 0;
+                            // The cut doesn't add up to these portions: fine if older, unlogged leftovers went in.
+                            const short = n > 0 && p.leftoverG - sobRemaining(p) < n * (p.portionMinG ?? p.portionWeightG) - 5;
+                            return (
+                                <div key={p.id} className="inv-k-proc" style={{ padding: '0.5rem 0.75rem', borderRadius: '12px', background: 'rgba(139,92,246,0.10)', border: '1px solid rgba(139,92,246,0.45)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                                            <div style={{ fontSize: '0.95rem', fontWeight: 600 }}>{display(p)}</div>
+                                            <div style={sub}>{t('sobHave', { g: p.leftoverG })} · {t('perPortion', { g: span(p.portionMinG ?? p.portionWeightG, p.portionMaxG ?? p.portionWeightG, 0) })}</div>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                            <button type="button" aria-label="−" style={stepBtn(false)} onClick={() => setSobQty(q => ({ ...q, [p.id]: Math.max(0, (q[p.id] ?? 0) - 1) }))}>−</button>
+                                            <input type="number" inputMode="numeric" min="0" step="1" value={n}
+                                                onChange={e => setSobQty(q => ({ ...q, [p.id]: Math.max(0, parseInt(e.target.value || '0', 10) || 0) }))}
+                                                style={{ ...stepNum, width: 72, fontSize: '1.2rem', fontFamily: 'inherit', textAlign: 'center' }} aria-label={display(p)} />
+                                            <button type="button" aria-label="+" style={stepBtn(true)} onClick={() => setSobQty(q => ({ ...q, [p.id]: (q[p.id] ?? 0) + 1 }))}>+</button>
+                                        </div>
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, ...sub }}>
+                                            {t('sobRemain')}
+                                            <input type="number" inputMode="numeric" min="0" step="1" value={sobLeft[p.id] ?? ''} placeholder={String(sobExpected(p))}
+                                                onChange={e => setSobLeft(l => ({ ...l, [p.id]: e.target.value }))}
+                                                aria-label={`${t('sobRemain')} · ${display(p)}`}
+                                                style={{ width: 76, height: 44, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '1.05rem', fontWeight: 600, textAlign: 'center', fontFamily: 'inherit' }} />
+                                            g
+                                        </label>
+                                    </div>
+                                    {short && <div style={{ fontSize: '0.8rem', color: 'var(--warning)', paddingTop: 4 }}>{t('sobShort', { have: p.leftoverG, need: Math.round(n * p.portionWeightG) })}</div>}
+                                </div>
+                            );
+                        })}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingTop: '0.5rem', flexWrap: 'wrap' }}>
+                            {cookPicker}
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button type="button" disabled={busy} onClick={() => { if (initialView === 'sobras') onClose(); else setView('bola'); }}
+                                    style={{ minHeight: 48, padding: '0 1rem', borderRadius: '12px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer' }}>{t('cancel')}</button>
+                                <button type="button" onClick={saveSobras} disabled={!sobReady || busy}
+                                    style={{ minHeight: 48, padding: '0 1.1rem', borderRadius: '12px', border: 'none', background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))', color: '#fff', fontFamily: 'inherit', fontSize: '0.95rem', fontWeight: 600, cursor: sobReady && !busy ? 'pointer' : 'default', opacity: sobReady && !busy ? 1 : 0.5 }}>
+                                    {busy ? t('saving') : t('sobSave')}
+                                </button>
+                            </div>
+                        </div>
+                        {sobChanged && cooks.length === 0 && <div style={{ ...sub, textAlign: 'right' }}>{t('needCookSob')}</div>}
+                    </div>
+                )}
+
+                {ctx && view === 'bola' && (<>
+                    {bolasToday > 0 && <div style={{ fontSize: '0.95rem', fontWeight: 600, padding: '0.2rem 0 0.5rem', color: 'var(--accent-primary)' }}>{t('todayNext', { n: bolasToday + 1 })}</div>}
                     {hasPieces && step(1, t('ballTitle'), t('ballHint'), (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -353,6 +482,13 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><span style={{ fontSize: '0.95rem', fontWeight: 600 }}>{display(p)}</span>{tag('var(--accent-secondary)', t('tagPortions'))}</div>
                                         <div style={sub}>{t('perPortion', { g: span(p.portionMinG ?? p.portionWeightG, p.portionMaxG ?? p.portionWeightG, 0) })}</div>
                                     </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                        <button type="button" aria-label="−" style={stepBtn(false)} onClick={() => setQty(q => ({ ...q, [p.id]: Math.max(0, (q[p.id] ?? 0) - 1) }))}>−</button>
+                                        <input type="number" inputMode="numeric" min="0" step="1" value={qty[p.id] ?? 0}
+                                            onChange={e => setQty(q => ({ ...q, [p.id]: Math.max(0, parseInt(e.target.value || '0', 10) || 0) }))}
+                                            style={{ ...stepNum, width: 86, fontSize: '1.2rem', fontFamily: 'inherit', textAlign: 'center' }} aria-label={display(p)} />
+                                        <button type="button" aria-label="+" style={stepBtn(true)} onClick={() => setQty(q => ({ ...q, [p.id]: (q[p.id] ?? 0) + 1 }))}>+</button>
+                                    </div>
                                     {/* Left short of a portion: stays as loose meat, not merma. */}
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, ...sub }}>
                                         {t('leftoverShort')}
@@ -362,13 +498,6 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                                             style={{ width: 72, height: 44, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '1.05rem', fontWeight: 600, textAlign: 'center', fontFamily: 'inherit' }} />
                                         g
                                     </label>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                                        <button type="button" aria-label="−" style={stepBtn(false)} onClick={() => setQty(q => ({ ...q, [p.id]: Math.max(0, (q[p.id] ?? 0) - 1) }))}>−</button>
-                                        <input type="number" inputMode="numeric" min="0" step="1" value={qty[p.id] ?? 0}
-                                            onChange={e => setQty(q => ({ ...q, [p.id]: Math.max(0, parseInt(e.target.value || '0', 10) || 0) }))}
-                                            style={{ ...stepNum, width: 86, fontSize: '1.2rem', fontFamily: 'inherit', textAlign: 'center' }} aria-label={display(p)} />
-                                        <button type="button" aria-label="+" style={stepBtn(true)} onClick={() => setQty(q => ({ ...q, [p.id]: (q[p.id] ?? 0) + 1 }))}>+</button>
-                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -391,18 +520,7 @@ export default function CleaningSheet({ rawId, locale, defaultCookIds = [], onCl
                     )}
 
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingTop: '0.75rem', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span style={sub}>{t('cooks')}</span>
-                            {ctx.cooks.map(c => {
-                                const on = cooks.includes(c.id);
-                                return (
-                                    <button key={c.id} type="button" onClick={() => setCooks(prev => on ? prev.filter(id => id !== c.id) : [...prev, c.id])}
-                                        style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, border: on ? '1px solid rgba(16,185,129,0.5)' : '1px solid var(--border)', background: on ? 'rgba(16,185,129,0.12)' : 'transparent', color: on ? 'var(--success)' : 'var(--text-secondary)', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}>
-                                        {on ? '✓ ' : ''}{c.name}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                        {cookPicker}
                         <div style={{ display: 'flex', gap: 8 }}>
                             <button type="button" onClick={onClose} disabled={busy} style={{ minHeight: 48, padding: '0 1rem', borderRadius: '12px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer' }}>{t('cancel')}</button>
                             <button type="button" onClick={confirm} disabled={!ready || busy}
